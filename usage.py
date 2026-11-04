@@ -20,6 +20,7 @@ import urllib.request
 HOME = os.path.expanduser("~")
 COOKIES = f"{HOME}/Library/Application Support/Google/Chrome/Default/Cookies"
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "usage.json")
+RAW = os.path.join(os.path.dirname(os.path.abspath(__file__)), "usage_raw.json")
 # Must look like a real Chrome — Cloudflare binds the cf_clearance cookie to the UA.
 UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36")
@@ -95,6 +96,12 @@ def main():
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False)
     os.replace(tmp, OUT)
+    # Full answer, unrounded and with every meter (e.g. the Fable sub-limit),
+    # for ~/Projects/claude-usage/quota_tracker.py. The footer ignores it.
+    tmp = RAW + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"fetched_at": payload["fetched_at"], "usage": u}, f, ensure_ascii=False)
+    os.replace(tmp, RAW)
 
 
 if __name__ == "__main__":
