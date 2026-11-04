@@ -326,6 +326,46 @@
   #padView hr { border: none; border-top: 1px solid var(--border); margin: 1.6em 0; }
   #padView ul, #padView ol { padding-right: 1.4em; padding-left: 0; }
   #padView li { margin: .25em 0; }
+  /* 📝 note card: write while reading. It gets its own column instead of floating over
+     #padView, because tables run the full pane width and a floating card would cover
+     them. Only #padView scrolls, so the card stays in view with no JS. Last child of an
+     RTL flex row = the LEFT edge; align-items centres it on the column's height. */
+  #padNoteCol {
+    flex: 0 0 clamp(210px, 22%, 360px); min-width: 0;
+    display: flex; align-items: center; padding: 14px;
+  }
+  #pad.hideNote #padNoteCol { display: none; }
+  #padNoteCard {
+    width: 100%; overflow: hidden; background: var(--code-bg);
+    border: 1px solid var(--border); border-radius: 12px;
+    box-shadow: 0 2px 14px rgba(0,0,0,.25); transition: border-color .15s;
+  }
+  #padNoteCard:focus-within { border-color: var(--accent); }
+  #padNoteHead {
+    display: flex; align-items: center; gap: 2px; padding: 4px 12px 4px 6px;
+    border-bottom: 1px solid var(--border);
+    font-size: 13px; font-weight: 600; color: var(--accent);
+  }
+  #padNoteHead .spacer { flex: 1 1 auto; }
+  #padNoteHead button {
+    cursor: pointer; border: none; border-radius: 6px; background: transparent;
+    color: var(--muted); font: inherit; font-size: 13px; padding: 2px 6px;
+  }
+  #padNoteHead button:hover { background: var(--bg); color: var(--fg); }
+  /* field-sizing grows and shrinks the box with its text, between 3 and 5 lines; past
+     that it scrolls inside. Without browser support, rows="5" keeps a fixed 5 lines. */
+  #padNote {
+    --note-line: 24px; --note-pad: 9px;
+    display: block; width: 100%; resize: none; border: none; outline: none;
+    background: transparent; color: var(--fg); font: inherit; font-size: 15px;
+    line-height: var(--note-line); padding: var(--note-pad) 12px;
+    field-sizing: content; overflow-y: auto;
+    min-height: calc(3 * var(--note-line) + 2 * var(--note-pad));
+    max-height: min(calc(5 * var(--note-line) + 2 * var(--note-pad)), 40vh);
+    unicode-bidi: plaintext; text-align: start;   /* each line picks its own direction */
+  }
+  /* empty → dir=auto has nothing to go on and would fall back to LTR */
+  #padNote:placeholder-shown { direction: rtl; text-align: right; }
   footer {
     flex: 0 0 auto; background: var(--code-bg); border-top: 1px solid var(--border);
     padding: 9px 18px; font-size: 15px; color: var(--muted);
@@ -2103,8 +2143,9 @@
       <button id="padCompact" title="טבלאות צפופות — גופן וריפוד קטנים יותר">⇔ צפוף</button>
       <button id="padWrapPre" title="שבור שורות ארוכות בבלוקי-קוד במקום לגלול">↩ גלישה</button>
       <button id="padToggleSrc" title="הסתר/הצג את תיבת-המקור לרוחב-קריאה מלא">🔎 הסתר מקור</button>
+      <button id="padToggleNote" title="הסתר/הצג את כרטיס ההערות — מה שכתבת נשמר">📝 הסתר הערות</button>
       <button id="padCopy" title="העתק את הטקסט המרונדר">📋 העתק</button>
-      <button id="padClear" title="נקה הכל">🗑️ נקה</button>
+      <button id="padClear" title="נקה את הטקסט — ההערות נשארות">🗑️ נקה</button>
       <button id="padClose" title="סגור (Esc)">✕</button>
     </div>
     <div id="padMain">
@@ -2112,6 +2153,17 @@
       <div id="padSplit" role="separator" aria-orientation="vertical"
            title="גרור לשינוי רוחב תיבת-המקור · דאבל-קליק לאיפוס"></div>
       <div id="padView"><p class="ph">הדבק טקסט מימין והתצוגה תופיע כאן ✍️</p></div>
+      <div id="padNoteCol">
+        <div id="padNoteCard">
+          <div id="padNoteHead">
+            <span>📝 הערות</span>
+            <span class="spacer"></span>
+            <button id="padNoteCopy" title="העתק את ההערות">📋</button>
+            <button id="padNoteClear" title="מחק את ההערות">🗑️</button>
+          </div>
+          <textarea id="padNote" rows="5" dir="auto" placeholder="כתוב כאן תוך כדי קריאה…"></textarea>
+        </div>
+      </div>
     </div>
   </div>
 </div>
@@ -2204,6 +2256,42 @@
     document.getElementById('padClear').onclick = () => { src.value = ''; renderPad(); src.focus(); };
     document.getElementById('padCopy').onclick = (e) => copyRich(view, e.target, '📋 העתק');
 
+    // ---- 📝 notes ---------------------------------------------------------
+    // Kept apart from the source box on purpose: openPad() overwrites src from the
+    // clipboard, so nothing worth keeping can live there. Saved on every keystroke.
+    const note = document.getElementById('padNote');
+    const NOTE_KEY = 'rtl-pad-note';
+    note.value = localStorage.getItem(NOTE_KEY) || '';
+    const saveNote = () => {
+      if (note.value) localStorage.setItem(NOTE_KEY, note.value);
+      else localStorage.removeItem(NOTE_KEY);
+    };
+    note.addEventListener('input', saveNote);
+    // Every open tab of this app shares the one note. Without this, a tab holding an old
+    // copy would write it back over what was typed in another tab.
+    window.addEventListener('storage', e => {
+      if (e.key === NOTE_KEY) note.value = e.newValue || '';
+    });
+    // The hand often rests over the card while reading, so scrolling there moves the
+    // text, unless the note itself is long enough to need the scroll.
+    document.getElementById('padNoteCol').addEventListener('wheel', e => {
+      if (e.target === note && note.scrollHeight > note.clientHeight) return;
+      view.scrollTop += e.deltaY;
+    }, { passive: true });
+    document.getElementById('padNoteCopy').onclick = async (e) => {
+      const btn = e.currentTarget;
+      try { await navigator.clipboard.writeText(note.value); btn.textContent = '✓'; }
+      catch (err) { btn.textContent = '✗'; }
+      setTimeout(() => { btn.textContent = '📋'; }, 1200);
+    };
+    document.getElementById('padNoteClear').onclick = () => {
+      // the one thing in the pad that can't be pasted back, so this asks first
+      if (!note.value || !confirm('למחוק את ההערות?')) return;
+      note.value = '';
+      saveNote();
+      note.focus();
+    };
+
     // ---- zoom wiring ------------------------------------------------------
     const zoomVal = document.getElementById('padZoomVal');
     let zoom = padClampZoom(localStorage.getItem('rtl-pad-zoom'));
@@ -2266,6 +2354,9 @@
     bindToggle('padWrapPre', 'wrapPre', 'rtl-pad-wrappre');
     bindToggle('padToggleSrc', 'hideSrc', 'rtl-pad-hidesrc', on => {
       document.getElementById('padToggleSrc').textContent = on ? '✏️ הצג מקור' : '🔎 הסתר מקור';
+    });
+    bindToggle('padToggleNote', 'hideNote', 'rtl-pad-hidenote', on => {
+      document.getElementById('padToggleNote').textContent = on ? '📝 הצג הערות' : '📝 הסתר הערות';
     });
 
     document.addEventListener('keydown', e => {

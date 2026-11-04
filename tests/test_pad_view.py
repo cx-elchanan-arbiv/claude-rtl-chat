@@ -247,15 +247,45 @@ def test_the_source_pane_width_is_a_variable():
 def test_the_pad_controls_exist():
     html = _index()
     for el_id in ("padSplit", "padZoomIn", "padZoomOut", "padZoomVal",
-                  "padCompact", "padWrapPre", "padToggleSrc"):
+                  "padCompact", "padWrapPre", "padToggleSrc", "padToggleNote"):
         assert 'id="%s"' % el_id in html, f"#{el_id} is gone from the pad toolbar"
 
 
 def test_the_pad_remembers_its_settings():
     html = _index()
     for key in ("rtl-pad-zoom", "rtl-pad-split", "rtl-pad-hidesrc",
-                "rtl-pad-compact", "rtl-pad-wrappre"):
+                "rtl-pad-compact", "rtl-pad-wrappre", "rtl-pad-hidenote"):
         assert key in html, f"{key} is no longer persisted — the pad resets every open"
+
+
+def test_the_note_card_sits_beside_the_text_not_over_it():
+    # Tables run the full pane width, so a card floating over #padView would hide them.
+    # As the last child of #padMain the column lands on the LEFT and takes its own width.
+    html = _index()
+    main = html[html.index('<div id="padMain">'):]
+    assert main.index('id="padView"') < main.index('id="padNoteCol"'), \
+        "#padNoteCol must come after #padView, or the card leaves the left edge"
+    assert "position" not in decls("#padNoteCol"), \
+        "a positioned #padNoteCol floats over the text instead of taking its own column"
+    assert "clamp(" in decls("#padNoteCol").get("flex", ""), \
+        "the card's width must follow the window between a floor and a ceiling"
+
+
+def test_the_note_box_stops_growing_at_five_lines():
+    props = decls("#padNote")
+    assert props.get("field-sizing") == "content", "the box no longer grows with its text"
+    assert "5 * var(--note-line)" in props.get("max-height", ""), \
+        "without the 5-line ceiling the box keeps growing instead of scrolling inside"
+    assert props.get("overflow-y") == "auto", "past 5 lines the note must scroll inside"
+
+
+def test_clearing_the_text_leaves_the_notes():
+    # openPad() and the toolbar's 🗑️ both reset #padSrc. Notes can't be pasted back.
+    html = _index()
+    clear = re.search(r"getElementById\('padClear'\)\.onclick = [^\n]*", html).group(0)
+    assert "note" not in clear, "the toolbar's clear button must leave the notes alone"
+    opener = html[html.index("async function openPad"):html.index("function closePad")]
+    assert "note" not in opener, "opening the pad must not touch the notes"
 
 
 def test_the_placeholders_name_the_right_side():

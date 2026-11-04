@@ -26,7 +26,7 @@ its naming convention. `tests/run.py` is the fallback that always works.
 | `test_hide_api.py` | Hiding a conversation from history — the list round-trip, a corrupt list, and the rule that an owned chat can't be hidden |
 | `test_send_failure.py` | The send-failure path: `save_failure()` + `parseInterrupted()` + the stderr capture in `run_claude()` itself (a turn that dies must say why) |
 | `test_kbfix.py` | ⌨️ תיקון עברית: `convertKbLayout()` converts only words with a Latin letter (already-Hebrew punctuation stays), and both boxes pick their direction per line |
-| `test_pad_view.py` | The render pad's reading layout: the full-bleed table, breakable inline code, the per-block horizontal scroller, zoom and splitter clamping — mostly static CSS assertions, because the failure mode is a well-meaning one-line edit |
+| `test_pad_view.py` | The render pad's reading layout: the full-bleed table, breakable inline code, the per-block horizontal scroller, zoom and splitter clamping, the 📝 note card's column and 5-line ceiling — mostly static CSS assertions, because the failure mode is a well-meaning one-line edit |
 
 Each test file opens with the bug it exists to prevent. Read that header before
 changing the code it covers — most of these guard against a specific failure that
