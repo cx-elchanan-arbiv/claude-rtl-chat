@@ -188,8 +188,12 @@
   #empty { color: var(--muted); text-align: center; margin-top: 60px; }
 
   /* ===== 📋 פנקס-תצוגה (render pad) — הדבק טקסט גולמי → תצוגה יפה RTL, ללא AI ===== */
-  #padFab {
+  /* the tabs on the right edge: 📋 פנקס, and 🕘 היסטוריה under it */
+  #padDock {
     position: fixed; right: 0; top: 44%; z-index: 45;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  #padFab, #padHistFab {
     background: var(--code-bg); color: var(--accent);
     border: 1px solid var(--accent); border-right: none;
     border-radius: 10px 0 0 10px; padding: 12px 9px;
@@ -197,7 +201,41 @@
     writing-mode: vertical-rl; letter-spacing: 1px;
     box-shadow: -2px 2px 10px rgba(0,0,0,.4); transition: background .15s, color .15s;
   }
-  #padFab:hover { background: var(--accent); color: var(--bg); }
+  #padHistFab { color: var(--muted); border-color: var(--border); font-weight: 500; }
+  #padFab:hover, #padHistFab:hover, #padHistFab.on {
+    background: var(--accent); color: var(--bg); border-color: var(--accent);
+  }
+  /* 🕘 the list beside the tabs. Centred on the window, not on the tabs, so it stays on
+     screen in a short window; past 80vh it scrolls inside. */
+  #padHist {
+    position: fixed; right: 46px; top: 50%; transform: translateY(-50%); z-index: 46;
+    display: none; width: min(360px, calc(100vw - 70px)); max-height: 80vh; overflow-y: auto;
+    background: var(--code-bg); border: 1px solid var(--border); border-radius: 12px;
+    box-shadow: 0 10px 40px rgba(0,0,0,.6);
+  }
+  #padHist.open { display: block; }
+  #padHist .head {
+    padding: 9px 14px; border-bottom: 1px solid var(--border);
+    font-size: 13px; font-weight: 600; color: var(--accent);
+  }
+  #padHist .row { display: flex; align-items: center; border-bottom: 1px solid var(--border); }
+  #padHist .row:last-child { border-bottom: none; }
+  #padHist .row:hover { background: var(--bg); }
+  #padHist .pick {
+    flex: 1 1 auto; min-width: 0; cursor: pointer; border: none; background: transparent;
+    color: var(--fg); font: inherit; font-size: 14px; line-height: 1.5;
+    padding: 9px 14px; text-align: right;
+  }
+  #padHist .del {
+    flex: 0 0 auto; margin-left: 8px; cursor: pointer; border: none; border-radius: 6px;
+    background: transparent; color: var(--muted); font: inherit; font-size: 13px; padding: 3px 8px;
+  }
+  #padHist .del:hover { background: var(--code-bg); color: #f38ba8; }
+  #padHist .preview {
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  }
+  #padHist .when { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
+  #padHist .none { padding: 12px 14px; color: var(--muted); font-size: 13px; }
   #pad {
     position: fixed; inset: 0; z-index: 100; display: none;
     background: rgba(0,0,0,.55); backdrop-filter: blur(2px);
@@ -353,19 +391,24 @@
   }
   #padNoteHead button:hover { background: var(--bg); color: var(--fg); }
   /* field-sizing grows and shrinks the box with its text, between 3 and 5 lines; past
-     that it scrolls inside. Without browser support, rows="5" keeps a fixed 5 lines. */
+     that it scrolls inside. Without browser support, rows="5" keeps a fixed 5 lines.
+     The gaps are margins, not padding, on purpose: typing only scrolls far enough to show
+     the caret's line, so bottom padding stays out of view and the line sits on the card's
+     border. A margin is outside the scroller, so an empty line stays under the caret. */
   #padNote {
     --note-line: 24px; --note-pad: 9px;
     display: block; width: 100%; resize: none; border: none; outline: none;
     background: transparent; color: var(--fg); font: inherit; font-size: 15px;
-    line-height: var(--note-line); padding: var(--note-pad) 12px;
+    line-height: var(--note-line); padding: 0 12px;
+    margin: var(--note-pad) 0 var(--note-line);
     field-sizing: content; overflow-y: auto;
-    min-height: calc(3 * var(--note-line) + 2 * var(--note-pad));
-    max-height: min(calc(5 * var(--note-line) + 2 * var(--note-pad)), 40vh);
+    min-height: calc(3 * var(--note-line));
+    max-height: min(calc(5 * var(--note-line)), 40vh);
     unicode-bidi: plaintext; text-align: start;   /* each line picks its own direction */
   }
   /* empty → dir=auto has nothing to go on and would fall back to LTR */
   #padNote:placeholder-shown { direction: rtl; text-align: right; }
+  #padNote:disabled { cursor: not-allowed; }
   footer {
     flex: 0 0 auto; background: var(--code-bg); border-top: 1px solid var(--border);
     padding: 9px 18px; font-size: 15px; color: var(--muted);
@@ -2129,7 +2172,11 @@
 </script>
 
 <!-- ===== 📋 פנקס-תצוגה (render pad) ===== -->
-<div id="padFab" title="פנקס-תצוגה — הדבק טקסט וקבל תצוגה יפה RTL (ללא AI)">📋 פנקס</div>
+<div id="padDock">
+  <div id="padFab" title="פנקס-תצוגה — הדבק טקסט וקבל תצוגה יפה RTL (ללא AI)">📋 פנקס</div>
+  <div id="padHistFab" title="פנקס מהיסטוריה — 7 הטקסטים האחרונים שהיו בפנקס">🕘 היסטוריה</div>
+</div>
+<div id="padHist"></div>
 <div id="pad">
   <div id="padPanel">
     <div id="padBar">
@@ -2145,7 +2192,7 @@
       <button id="padToggleSrc" title="הסתר/הצג את תיבת-המקור לרוחב-קריאה מלא">🔎 הסתר מקור</button>
       <button id="padToggleNote" title="הסתר/הצג את כרטיס ההערות — מה שכתבת נשמר">📝 הסתר הערות</button>
       <button id="padCopy" title="העתק את הטקסט המרונדר">📋 העתק</button>
-      <button id="padClear" title="נקה את הטקסט — ההערות נשארות">🗑️ נקה</button>
+      <button id="padClear" title="נקה את הטקסט — הוא וההערות שלו נשארים בהיסטוריה">🗑️ נקה</button>
       <button id="padClose" title="סגור (Esc)">✕</button>
     </div>
     <div id="padMain">
@@ -2156,12 +2203,12 @@
       <div id="padNoteCol">
         <div id="padNoteCard">
           <div id="padNoteHead">
-            <span>📝 הערות</span>
+            <span>📝 הערות לטקסט הזה</span>
             <span class="spacer"></span>
             <button id="padNoteCopy" title="העתק את ההערות">📋</button>
-            <button id="padNoteClear" title="מחק את ההערות">🗑️</button>
+            <button id="padNoteClear" title="מחק את ההערות של הטקסט הזה">🗑️</button>
           </div>
-          <textarea id="padNote" rows="5" dir="auto" placeholder="כתוב כאן תוך כדי קריאה…"></textarea>
+          <textarea id="padNote" rows="5" dir="auto" disabled placeholder="קודם הדבק טקסט, ואז אפשר לכתוב עליו הערות"></textarea>
         </div>
       </div>
     </div>
@@ -2173,9 +2220,12 @@
     const pad = document.getElementById('pad');
     const src = document.getElementById('padSrc');
     const view = document.getElementById('padView');
+    const note = document.getElementById('padNote');
     const main = document.getElementById('padMain');
     const split = document.getElementById('padSplit');
     const PH = '<p class="ph">הדבק טקסט מימין והתצוגה תופיע כאן ✍️</p>';
+    const NOTE_HINT = 'כתוב כאן תוך כדי קריאה…';
+    const NOTE_NO_TEXT = 'קודם הדבק טקסט, ואז אפשר לכתוב עליו הערות';
     const escLt = s => (s || '').replace(/</g, '&lt;');   // same guard the chat uses before marked
 
     // ---- zoom -------------------------------------------------------------
@@ -2227,50 +2277,181 @@
       return n;
     }
 
+    // ---- 🕘 history -------------------------------------------------------
+    // openPad() replaces the box from the clipboard, so a text closed by mistake used to
+    // be gone once the clipboard moved on. These are the last texts the pad held, newest
+    // first, each with the notes written on it. A new version is always a new row: an edit
+    // can't wipe the text it came from.
+    const PAD_HIST_MAX = 7;
+    function padHistoryPut(list, text, now, note) {
+      const row = note ? { text, at: now, note } : { text, at: now };
+      return [row, ...padHistoryDrop(list, text)].slice(0, PAD_HIST_MAX);
+    }
+    function padHistoryDrop(list, text) { return list.filter(e => e.text !== text); }
+    // what a row shows: the opening words, without the marks that open a heading, quote,
+    // list or table row
+    function padHistoryPreview(text) {
+      return String(text).split('\n')
+        .map(l => l.replace(/^[\s#>*`|_~─│┌┐└┘├┤┬┴┼-]+/, '').replace(/[*`]/g, '').trim())
+        .filter(Boolean).join(' · ').slice(0, 160);
+    }
+    function padHistoryWhen(at, now) {
+      const d = new Date(at), pad2 = n => String(n).padStart(2, '0');
+      const hm = pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+      if (d.toDateString() === new Date(now).toDateString()) return 'היום ' + hm;
+      return d.getDate() + '.' + (d.getMonth() + 1) + ' ' + hm;
+    }
+    const HIST_KEY = 'rtl-pad-history';
+    function loadHist() {
+      try {
+        const list = JSON.parse(localStorage.getItem(HIST_KEY));
+        return Array.isArray(list) ? list.filter(e => e && typeof e.text === 'string') : [];
+      } catch (err) { return []; }
+    }
+    // Long reports can fill the browser's storage. Dropping the oldest rows until it fits
+    // beats throwing in the middle of opening the pad.
+    function saveHist(list) {
+      if (!list.length) { localStorage.removeItem(HIST_KEY); return; }
+      for (let keep = list; keep.length; keep = keep.slice(0, -1)) {
+        try { localStorage.setItem(HIST_KEY, JSON.stringify(keep)); return; } catch (err) {}
+      }
+    }
+    function rememberPad() {
+      if (src.value.trim()) saveHist(padHistoryPut(loadHist(), src.value, Date.now(), note.value));
+    }
+    function noteOf(text) {
+      const row = loadHist().find(e => e.text === text);
+      return (row && row.note) || '';
+    }
+    // A different text is in the box now, so the note box follows it. The note has to
+    // change before rememberPad(), or the old text's note lands on the new row.
+    function showText(text) {
+      src.value = text;
+      note.value = noteOf(text);
+      renderPad();
+      rememberPad();
+    }
+
     function renderPad() {
       const t = src.value;
-      if (!t.trim()) { view.innerHTML = PH; return; }
+      // a note belongs to a text, so with no text there is nothing to write it on
+      note.disabled = !t.trim();
+      note.placeholder = note.disabled ? NOTE_NO_TEXT : NOTE_HINT;
+      if (!t.trim()) { note.value = ''; view.innerHTML = PH; return; }
       view.innerHTML = window.marked ? marked.parse(boxToMd(escLt(t)))
                                      : '<pre style="white-space:pre-wrap">' + escLt(t) + '</pre>';
       padWrapWide(view);
     }
-    async function openPad() {
+    function showPad() {
       pad.classList.add('open');
       applySplit(Number(localStorage.getItem('rtl-pad-split')));   // needs a laid-out #padMain
+    }
+    async function openPad() {
+      showPad();
       // grab whatever is on the clipboard so the user doesn't have to paste manually
       try {
         const clip = await navigator.clipboard.readText();
-        if (clip && clip.trim()) { src.value = clip; renderPad(); }
+        if (clip && clip.trim()) showText(clip);
       } catch (err) {
         // clipboard blocked (permission / non-secure context) → fall back to manual paste
         view.innerHTML = '<p class="ph">לא הצלחתי לקרוא מהקליפבורד — הדבק ידנית בתיבה מימין (Cmd+V) 👉</p>';
       }
       setTimeout(() => src.focus(), 0);
     }
-    function closePad() { pad.classList.remove('open'); }
+    function openFromHistory(text) {
+      showPad();
+      showText(text);                               // also moves it to the top of the list
+      view.scrollTop = 0;
+      setTimeout(() => src.focus(), 0);
+    }
+    function closePad() { rememberPad(); pad.classList.remove('open'); }
 
     fab.onclick = openPad;
     document.getElementById('padClose').onclick = closePad;
     pad.addEventListener('click', e => { if (e.target === pad) closePad(); });   // click backdrop = close
     src.addEventListener('input', renderPad);                                   // covers paste + typing
-    document.getElementById('padClear').onclick = () => { src.value = ''; renderPad(); src.focus(); };
+    // Pasting over everything brings a different text, so the note box follows it. Pasting
+    // into the middle edits this text, and its notes stay. Both wait for the text to land.
+    src.addEventListener('paste', () => {
+      const whole = src.selectionStart === 0 && src.selectionEnd === src.value.length;
+      setTimeout(() => {
+        if (whole) note.value = noteOf(src.value);
+        rememberPad();
+      }, 0);
+    });
+    document.getElementById('padClear').onclick = () => { rememberPad(); src.value = ''; renderPad(); src.focus(); };
     document.getElementById('padCopy').onclick = (e) => copyRich(view, e.target, '📋 העתק');
 
-    // ---- 📝 notes ---------------------------------------------------------
-    // Kept apart from the source box on purpose: openPad() overwrites src from the
-    // clipboard, so nothing worth keeping can live there. Saved on every keystroke.
-    const note = document.getElementById('padNote');
-    const NOTE_KEY = 'rtl-pad-note';
-    note.value = localStorage.getItem(NOTE_KEY) || '';
-    const saveNote = () => {
-      if (note.value) localStorage.setItem(NOTE_KEY, note.value);
-      else localStorage.removeItem(NOTE_KEY);
+    // ---- 🕘 history list --------------------------------------------------
+    const histFab = document.getElementById('padHistFab');
+    const hist = document.getElementById('padHist');
+    function closeHist() { hist.classList.remove('open'); histFab.classList.remove('on'); }
+    const histEl = (tag, cls, text) => {
+      const el = document.createElement(tag);
+      el.className = cls;
+      el.textContent = text;       // textContent, never innerHTML: rows hold pasted text
+      return el;
     };
-    note.addEventListener('input', saveNote);
-    // Every open tab of this app shares the one note. Without this, a tab holding an old
-    // copy would write it back over what was typed in another tab.
+    function renderHist() {
+      const list = loadHist(), now = Date.now();
+      hist.textContent = '';
+      hist.appendChild(histEl('div', 'head', '🕘 פנקס מהיסטוריה'));
+      if (!list.length) hist.appendChild(histEl('div', 'none', 'עדיין אין כאן טקסטים. מה שתפתח בפנקס יישמר כאן.'));
+      for (const item of list) {
+        const row = histEl('div', 'row', '');
+        const pick = histEl('button', 'pick', '');
+        pick.append(histEl('span', 'preview', padHistoryPreview(item.text)),
+                    histEl('span', 'when', padHistoryWhen(item.at, now) + (item.note ? ' · 📝 יש הערות' : '')));
+        pick.onclick = () => { closeHist(); openFromHistory(item.text); };
+        const del = histEl('button', 'del', '✕');
+        del.title = 'הסר מההיסטוריה';
+        del.onclick = e => {
+          // redrawing takes this button off the page, so the click-outside check below
+          // would see a click from nowhere and close the list
+          e.stopPropagation();
+          if (item.note && !confirm('למחוק את הטקסט הזה יחד עם ההערות שלו?')) return;
+          saveHist(padHistoryDrop(loadHist(), item.text));
+          // still in the box, closing the pad would save it straight back
+          if (src.value === item.text) { src.value = ''; renderPad(); }
+          renderHist();
+        };
+        row.append(pick, del);
+        hist.appendChild(row);
+      }
+    }
+    histFab.onclick = () => {
+      if (hist.classList.contains('open')) { closeHist(); return; }
+      renderHist();
+      hist.classList.add('open');
+      histFab.classList.add('on');
+    };
+    document.addEventListener('click', e => {
+      if (e.target !== histFab && !hist.contains(e.target)) closeHist();
+    });
+
+    // ---- 📝 notes ---------------------------------------------------------
+    // A note belongs to one text and lives on that text's history row, saved on every
+    // keystroke. It used to be one shared value, so each note overwrote the last and every
+    // text showed the newest one.
+    note.addEventListener('input', rememberPad);
+    // That shared value, if there still is one, goes on the newest row: the likeliest text
+    // it was written on. Added to, never overwriting: a tab not yet refreshed can still
+    // write the old key after this has run.
+    const OLD_NOTE_KEY = 'rtl-pad-note';
+    function adoptOldNote() {
+      const old = localStorage.getItem(OLD_NOTE_KEY), list = loadHist();
+      if (!old || !list.length) return;
+      list[0].note = list[0].note ? list[0].note + '\n' + old : old;
+      saveHist(list);
+      localStorage.removeItem(OLD_NOTE_KEY);
+    }
+    adoptOldNote();
+    // Two tabs on one text: without this, the tab holding an old copy would write it back
+    // over what was typed in the other. A row that's gone leaves the screen as it is.
     window.addEventListener('storage', e => {
-      if (e.key === NOTE_KEY) note.value = e.newValue || '';
+      if (e.key !== HIST_KEY) return;
+      const row = loadHist().find(r => r.text === src.value);
+      if (row) note.value = row.note || '';
     });
     // The hand often rests over the card while reading, so scrolling there moves the
     // text, unless the note itself is long enough to need the scroll.
@@ -2278,6 +2459,10 @@
       if (e.target === note && note.scrollHeight > note.clientHeight) return;
       view.scrollTop += e.deltaY;
     }, { passive: true });
+    // the gaps around the box belong to the card, and a click there still means "write"
+    document.getElementById('padNoteCard').addEventListener('click', e => {
+      if (e.target === e.currentTarget) note.focus();
+    });
     document.getElementById('padNoteCopy').onclick = async (e) => {
       const btn = e.currentTarget;
       try { await navigator.clipboard.writeText(note.value); btn.textContent = '✓'; }
@@ -2288,7 +2473,7 @@
       // the one thing in the pad that can't be pasted back, so this asks first
       if (!note.value || !confirm('למחוק את ההערות?')) return;
       note.value = '';
-      saveNote();
+      rememberPad();
       note.focus();
     };
 
@@ -2360,6 +2545,7 @@
     });
 
     document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') closeHist();
       if (!pad.classList.contains('open')) return;
       if (e.key === 'Escape') { closePad(); return; }
       if (!(e.metaKey || e.ctrlKey)) return;

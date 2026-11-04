@@ -279,13 +279,80 @@ def test_the_note_box_stops_growing_at_five_lines():
     assert props.get("overflow-y") == "auto", "past 5 lines the note must scroll inside"
 
 
-def test_clearing_the_text_leaves_the_notes():
-    # openPad() and the toolbar's 🗑️ both reset #padSrc. Notes can't be pasted back.
+def test_the_gap_under_the_note_is_outside_the_scroller():
+    # Typing scrolls only far enough to show the caret's line. Bottom PADDING is inside
+    # the scroller, so it stays out of view and the line sits on the card's border.
+    props = decls("#padNote")
+    assert re.fullmatch(r"0\s+12px", props.get("padding", "")), \
+        f"#padNote padding is {props.get('padding')!r}: vertical padding brings the bug back"
+    assert "var(--note-line)" in props.get("margin", ""), \
+        "the empty line under the caret must be a margin, outside the scroller"
+
+
+def test_every_text_keeps_its_own_notes():
+    # THE BUG (2026-11-04): one shared value held the note, so each note overwrote the
+    # last, and every text in the history showed the newest one. The earlier ones were gone.
     html = _index()
-    clear = re.search(r"getElementById\('padClear'\)\.onclick = [^\n]*", html).group(0)
-    assert "note" not in clear, "the toolbar's clear button must leave the notes alone"
+    saver = html[html.index("function rememberPad"):html.index("function noteOf")]
+    assert "note.value" in saver, "a note must be saved on its text's history row"
+    shower = html[html.index("function showText"):html.index("function renderPad")]
+    assert shower.index("noteOf(text)") < shower.index("rememberPad()"), (
+        "the note box must follow the new text BEFORE saving, or the old text's note "
+        "lands on the new row"
+    )
     opener = html[html.index("async function openPad"):html.index("function closePad")]
-    assert "note" not in opener, "opening the pad must not touch the notes"
+    assert opener.count("showText(") == 2, \
+        "both the clipboard and the history must bring a text in through showText()"
+    assert "localStorage.setItem(OLD_NOTE_KEY" not in html, \
+        "the old shared key must only ever be read, or the bug is back"
+
+
+def test_no_text_means_nothing_to_write_a_note_on():
+    html = _index()
+    assert re.search(r'id="padNote"[^>]*\bdisabled\b', html), \
+        "the pad starts empty, so the note box must start locked"
+    renderer = html[html.index("function renderPad"):html.index("function showPad")]
+    assert "note.disabled = !t.trim()" in renderer, "the box must unlock when text arrives"
+
+
+def test_the_history_tab_sits_under_the_pad_tab():
+    html = _index()
+    dock = html[html.index('<div id="padDock">'):html.index('<div id="padHist">')]
+    assert dock.index('id="padFab"') < dock.index('id="padHistFab"'), \
+        "🕘 היסטוריה must come after 📋 פנקס, or it stops being the tab underneath"
+
+
+def test_every_way_a_text_leaves_the_pad_saves_it_first():
+    # The whole point: closing, clearing or a new clipboard must not lose the text.
+    html = _index()
+    closer = re.search(r"function closePad\(\) \{[^\n]*", html).group(0)
+    assert closer.index("rememberPad") < closer.index("classList.remove"), \
+        "closePad() must save before it closes"
+    clear = re.search(r"getElementById\('padClear'\)\.onclick = [^\n]*", html).group(0)
+    assert clear.index("rememberPad") < clear.index("src.value = ''"), \
+        "the toolbar's clear button must save before it empties the box"
+    opener = html[html.index("async function openPad"):html.index("function openFromHistory")]
+    assert "showText(clip)" in opener, "text taken from the clipboard is no longer saved"
+    assert "src.addEventListener('paste'" in html, "a manual paste is no longer saved"
+
+
+def test_removing_a_row_really_removes_it():
+    html = _index()
+    saver = html[html.index("function saveHist"):html.index("function rememberPad")]
+    assert "removeItem(HIST_KEY)" in saver, (
+        "the save loop writes nothing for an empty list, so without this the last row "
+        "comes back on the next open"
+    )
+    block = html[html.index("function renderHist"):html.index("histFab.onclick")]
+    assert "stopPropagation" in block, "the ✕ closes the whole list when it redraws"
+    assert "src.value === item.text" in block, \
+        "a removed text left in the box is saved straight back when the pad closes"
+
+
+def test_history_rows_never_render_pasted_text_as_html():
+    html = _index()
+    block = html[html.index("function renderHist"):html.index("histFab.onclick")]
+    assert "innerHTML" not in block, "rows hold pasted text, so a <tag> in it would run"
 
 
 def test_the_placeholders_name_the_right_side():
@@ -307,10 +374,73 @@ def test_the_placeholders_name_the_right_side():
 
 
 # --------------------------------------------------------------------------
+# 🕘 history, run for real
+# --------------------------------------------------------------------------
+def test_history_keeps_the_newest_seven_newest_first():
+    out = js("let l = []; for (let i = 1; i <= 9; i++) l = padHistoryPut(l, 't' + i, i);"
+             "console.log(JSON.stringify([PAD_HIST_MAX, l.map(e => e.text)]));")
+    assert out == [7, ["t9", "t8", "t7", "t6", "t5", "t4", "t3"]], out
+
+
+def test_the_same_text_moves_up_instead_of_filling_a_second_row():
+    out = js("let l = []; for (const t of ['a', 'b', 'a']) l = padHistoryPut(l, t, 1);"
+             "console.log(JSON.stringify(l.map(e => e.text)));")
+    assert out == ["a", "b"], out
+
+
+def test_an_edit_is_a_new_row_and_the_original_survives():
+    out = js("let l = padHistoryPut([], 'the report', 1);"
+             "l = padHistoryPut(l, 'x', 2);"
+             "console.log(JSON.stringify(l.map(e => e.text)));")
+    assert out == ["x", "the report"], out
+
+
+def test_a_row_carries_its_note_and_only_when_there_is_one():
+    out = js("const l = padHistoryPut(padHistoryPut([], 'a', 1, ''), 'b', 2, 'on b');"
+             "console.log(JSON.stringify(l));")
+    assert out == [{"text": "b", "at": 2, "note": "on b"}, {"text": "a", "at": 1}], out
+
+
+def test_the_oldest_row_goes_whether_or_not_it_has_a_note():
+    # His ruling (2026-11-04): plain age decides. A note buys a row no extra time.
+    out = js("let l = padHistoryPut([], 'noted', 0, 'mine');"
+             "for (let i = 1; i <= 7; i++) l = padHistoryPut(l, 't' + i, i);"
+             "console.log(JSON.stringify(l.map(e => e.text)));")
+    assert out == ["t7", "t6", "t5", "t4", "t3", "t2", "t1"], out
+
+
+def test_a_removed_row_is_gone_and_the_others_stay():
+    out = js("let l = []; for (const t of ['a', 'b', 'c']) l = padHistoryPut(l, t, 1);"
+             "console.log(JSON.stringify(padHistoryDrop(l, 'b').map(e => e.text)));")
+    assert out == ["c", "a"], out
+
+
+def test_the_preview_shows_words_not_markup():
+    text = "## סיכום **הריצה**\n\n| מסך | מצב |\n|---|---|\n- ב-5 שורות"
+    got = js("console.log(JSON.stringify(padHistoryPreview(%s)));" % json.dumps(text))
+    assert got.startswith("סיכום הריצה"), got
+    assert "ב-5 שורות" in got, "a hyphen inside a word must survive the cleanup"
+    assert "#" not in got and "**" not in got, got
+
+
+def test_the_preview_is_cut_short():
+    out = js("console.log(padHistoryPreview('א'.repeat(900)).length);")
+    assert int(out) == 160, out
+
+
+def test_the_time_says_today_only_for_today():
+    out = js("const now = new Date(2026, 10, 4, 12, 0).getTime();"
+             "console.log(JSON.stringify([padHistoryWhen(new Date(2026, 10, 4, 9, 5).getTime(), now),"
+             "padHistoryWhen(new Date(2026, 10, 3, 22, 15).getTime(), now)]));")
+    assert out == ["היום 09:05", "3.11 22:15"], out
+
+
+# --------------------------------------------------------------------------
 # the pure JS, run for real
 # --------------------------------------------------------------------------
-SYMBOLS = ["ZOOM_MIN", "SPLIT_MIN", "padClampZoom", "padZoomStep", "padClampSplit",
-           "padWrapWide"]
+SYMBOLS = ["ZOOM_MIN", "SPLIT_MIN", "PAD_HIST_MAX", "padClampZoom", "padZoomStep",
+           "padClampSplit", "padWrapWide", "padHistoryPut", "padHistoryDrop",
+           "padHistoryPreview", "padHistoryWhen"]
 
 # the handful of DOM methods padWrapWide() touches, and nothing else
 FAKE_DOM = """
