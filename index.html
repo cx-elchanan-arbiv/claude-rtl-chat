@@ -481,18 +481,30 @@
   #kbfixHead #kbfixToggle { color: var(--new); font-size: 11px; }
   #kbfix.collapsed #kbfixBody { display: none; }
   #kbfixBody { padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .kbfixLabel { font-size: 11.5px; color: var(--muted); margin-bottom: -4px; }
+  .kbfixLabel.out { color: var(--new); font-weight: 600; }
+  /* both boxes: each line picks its own direction (dir=auto + plaintext), so a Hebrew
+     line keeps its period on the left and a gibberish line still reads left-to-right */
+  #kbfixIn, #kbfixOut { unicode-bidi: plaintext; text-align: start; }
+  /* empty → dir=auto has nothing to go on and falls back to LTR, which cut off the
+     Hebrew placeholder on the right */
+  #kbfixIn:placeholder-shown { direction: rtl; text-align: right; }
   #kbfixIn {
-    width: 100%; box-sizing: border-box; resize: vertical; min-height: 58px;
+    width: 100%; box-sizing: border-box; resize: vertical; min-height: 58px; max-height: 30vh;
     background: var(--code-bg); color: var(--fg); border: 1px solid var(--border);
     border-radius: 8px; padding: 7px 8px; font: inherit; font-size: 14px;
-    direction: ltr; text-align: left; outline: none;
+    outline: none;
   }
+  /* the result is the point of the widget — lighter background, green edge, own scroller
+     so a long paste doesn't stretch the whole left rail */
   #kbfixOut {
-    min-height: 40px; background: var(--code-bg); border: 1px solid var(--border);
-    border-radius: 8px; padding: 7px 8px; color: var(--fg); font-size: 15px;
-    white-space: pre-wrap; word-break: break-word; direction: rtl; text-align: right;
+    min-height: 40px; max-height: 45vh; overflow-y: auto; overscroll-behavior: contain;
+    background: #1f3138; border: 1px solid rgba(166,227,161,.45);
+    border-radius: 8px; padding: 9px 11px; color: #f4f4f8; font-size: 15px; line-height: 1.75;
+    white-space: pre-wrap; word-break: break-word;
+    scrollbar-width: thin; scrollbar-color: rgba(166,227,161,.45) transparent;
   }
-  #kbfixOut.empty { color: var(--muted); font-style: italic; }
+  #kbfixOut.empty { color: var(--muted); font-style: italic; background: var(--code-bg); border-color: var(--border); }
   #kbfixActions { display: flex; gap: 8px; }
   #kbfix button {
     cursor: pointer; border: 1px solid var(--border); border-radius: 8px;
@@ -655,10 +667,12 @@
     <div id="kbfix">
       <div id="kbfixHead">⌨️ תיקון עברית <span id="kbfixToggle">▼</span></div>
       <div id="kbfixBody">
-        <textarea id="kbfixIn" rows="3" placeholder="הדבק כאן טקסט שיצא באנגלית בטעות…"></textarea>
-        <div id="kbfixOut" class="empty">הפלט בעברית יופיע כאן</div>
+        <div class="kbfixLabel">מה שיצא באנגלית</div>
+        <textarea id="kbfixIn" rows="3" dir="auto" placeholder="לחץ כאן — יודבק מהלוח ויומר לעברית"></textarea>
+        <div class="kbfixLabel out">בעברית ↓</div>
+        <div id="kbfixOut" class="empty" dir="auto">הפלט בעברית יופיע כאן</div>
         <div id="kbfixActions">
-          <button id="kbfixGo">המר לעברית ←</button>
+          <button id="kbfixGo" title="לוקח את מה שבלוח, שם בתיבה וממיר — כמו 📋 פנקס">📥 הדבק והמר</button>
           <button id="kbfixCopy">📋 העתק</button>
           <button id="kbfixClear" title="נקה את הקלט והפלט">🗑️</button>
         </div>
@@ -1239,8 +1253,12 @@
     z:'ז', x:'ס', c:'ב', v:'ה', b:'נ', n:'מ', m:'צ',
     ';':'ף', "'":',', ',':'ת', '.':'ץ', '/':'.'
   };
+  // word by word: only a word with a Latin letter in it was typed on the wrong layout.
+  // A word that's already Hebrew keeps its , . ; ' / — otherwise "בדקתי." came out "בדקתיץ".
   function convertKbLayout(s) {
-    return s.replace(/[A-Za-z;',.\/]/g, ch => KB_EN2HE[ch.toLowerCase()] || ch);
+    return s.replace(/\S+/g, w => /[A-Za-z]/.test(w)
+      ? w.replace(/[A-Za-z;',.\/]/g, ch => KB_EN2HE[ch.toLowerCase()] || ch)
+      : w);
   }
 
   // standalone widget (bottom-left) — always visible regardless of the open chat
@@ -1257,9 +1275,26 @@
       const v = inEl.value;
       if (!v.trim()) { outEl.textContent = 'הפלט בעברית יופיע כאן'; outEl.classList.add('empty'); return; }
       outEl.textContent = convertKbLayout(v); outEl.classList.remove('empty');
+      outEl.scrollTop = 0;
     }
     inEl.addEventListener('input', render);
-    goEl.addEventListener('click', () => { render(); inEl.focus(); });
+    // one click, like 📋 פנקס: take what's on the clipboard, put it in the box, convert
+    async function pasteFromClipboard() {
+      try {
+        const clip = await navigator.clipboard.readText();
+        if (clip && clip.trim()) inEl.value = clip;
+        render();
+      } catch (err) {
+        // clipboard blocked (permission / non-secure context) → fall back to manual paste
+        outEl.textContent = 'לא הצלחתי לקרוא מהלוח — הדבק ידנית בתיבה למעלה (Cmd+V)';
+        outEl.classList.add('empty');
+      }
+      inEl.focus();
+    }
+    goEl.addEventListener('click', pasteFromClipboard);
+    // a click into the EMPTY box pastes too; with text in it, a click is just a click
+    // (otherwise you could never put the cursor inside to fix a word)
+    inEl.addEventListener('click', () => { if (!inEl.value.trim()) pasteFromClipboard(); });
     clrEl.addEventListener('click', () => { inEl.value = ''; render(); inEl.focus(); });
     cpEl.addEventListener('click', async () => {
       if (outEl.classList.contains('empty')) return;
