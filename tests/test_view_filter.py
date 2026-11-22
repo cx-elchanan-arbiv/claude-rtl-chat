@@ -30,7 +30,10 @@ import run  # noqa: E402
 
 SYMBOLS = ["VIEW_MODES", "JOB_MODES", "normalizeViewMode", "normalizeJobMode",
            "actAt", "isWeb", "inSource", "inKind", "inView", "originNote", "histOn",
-           "mostRecent", "neighbourOf", "pinLabel", "pickAfterFilter", "livenessNote"]
+           "mostRecent", "neighbourOf", "pinLabel", "pickAfterFilter", "livenessNote",
+           "LIST_MODES", "normalizeListMode", "shownList", "listSections",
+           "liveCounts", "statusText", "LIST_LABEL", "SRC_LABEL", "inSourceMode",
+           "listChoiceCounts", "listChoiceLabel"]
 
 # the four kinds of tab that share the strip
 WEB = {"id": "w", "owned": True, "origin": "web", "bg": False}
@@ -45,7 +48,8 @@ def _eval(script):
     if not jsbridge.node_available():
         raise run.SkipTest("node is not installed")
     return jsbridge.run(
-        SYMBOLS, "let viewMode = 'both', jobMode = 'both', showHistory = false;\n" + script)
+        SYMBOLS, "let viewMode = 'both', jobMode = 'both', listMode = 'open', "
+                 "selectedId = null;\n" + script)
 
 
 def _in_view(sessions, view="both", job="both"):
@@ -151,15 +155,17 @@ def test_history_mode_needs_history_to_engage():
     strip then rendered that empty history while the היסטוריה button hid itself for being
     empty, so there were no tabs at all and no way back except changing the filter."""
     got = _eval("""
-      showHistory = true;
+      listMode = 'history';
       const withHistory = histOn([{id: 'h'}]);
       const noHistory = histOn([]);
-      showHistory = false;
+      listMode = 'open';
       const off = histOn([{id: 'h'}]);
-      console.log(JSON.stringify([withHistory, noHistory, off]));
+      listMode = 'all';
+      const all = histOn([{id: 'h'}]);
+      console.log(JSON.stringify([withHistory, noHistory, off, all]));
     """)
-    assert got == [True, False, False], \
-        f"history mode must need BOTH the toggle and a non-empty history, got {got}"
+    assert got == [True, False, False, False], \
+        f"history-only mode must need BOTH the choice and a non-empty history, got {got}"
 
 
 def test_landing_after_a_tab_disappears_picks_the_newest():
@@ -283,6 +289,103 @@ def test_originNote_explains_a_background_job():
     assert _call("originNote", TERMINAL) == "נפתח בטרמינל"
     assert _call("originNote", WEB) == "נפתח בדפדפן"
     assert "אומץ" in _call("originNote", ADOPTED)
+
+
+
+# ---- the side list: פעילות / היסטוריה / הכל (2026-11-21) -----------------------------
+
+OPEN_A = {"id": "o1"}
+OPEN_B = {"id": "o2"}
+HIST_A = {"id": "h1"}
+
+
+def _sections(mode, selected=None, active=(OPEN_A, OPEN_B), history=(HIST_A,)):
+    """listSections() boiled down to [[head, [[id, isHist, isPinned], ...]], ...]."""
+    return _eval("""
+      listMode = %s; selectedId = %s;
+      const out = listSections(%s, %s).map(sec =>
+        [sec.head, sec.rows.map(r => [r.s.id, r.isHist, r.isPinned])]);
+      console.log(JSON.stringify(out));
+    """ % (json.dumps(mode), json.dumps(selected), json.dumps(list(active)), json.dumps(list(history))))
+
+
+def test_all_shows_open_on_top_and_history_below():
+    got = _sections("all")
+    assert got == [["פעילות", [["o1", False, False], ["o2", False, False]]],
+                   ["היסטוריה", [["h1", True, False]]]], got
+
+
+def test_all_drops_an_empty_heading():
+    got = _sections("all", history=())
+    assert [sec[0] for sec in got] == ["פעילות"], "no 'היסטוריה (0)' heading over nothing"
+
+
+def test_one_list_modes_keep_the_chat_you_are_reading():
+    """Reading a closed chat while the list shows open ones: it stays on top, marked as
+    kept (isPinned) and as history — the rule the old top strip had, carried over."""
+    got = _sections("open", selected="h1")
+    assert got == [[None, [["h1", True, True], ["o1", False, False], ["o2", False, False]]]], got
+    got = _sections("history", selected="o2")
+    assert got == [[None, [["o2", False, True], ["h1", True, False]]]], got
+
+
+def test_history_mode_without_history_shows_the_open_list():
+    got = _sections("history", history=())
+    assert got == [[None, [["o1", False, False], ["o2", False, False]]]], got
+
+
+def test_shownList_follows_the_mode():
+    got = _eval("""
+      const a = [{id: 'o'}], h = [{id: 'h'}];
+      const r = [];
+      for (const m of ['open', 'history', 'all']) { listMode = m; r.push(shownList(a, h).map(s => s.id)); }
+      console.log(JSON.stringify(r));
+    """)
+    assert got == [["o"], ["h"], ["o", "h"]], got
+
+
+def test_the_old_history_button_setting_carries_over():
+    got = _eval("""console.log(JSON.stringify([
+      normalizeListMode(null, '1'), normalizeListMode(null, '0'), normalizeListMode(null, null),
+      normalizeListMode('all', '1'), normalizeListMode('bogus', null)]));""")
+    assert got == ["history", "open", "open", "all", "open"], got
+
+
+def test_status_line_counts_what_is_actually_alive():
+    """The "12 פעילים" bug: every browser tab counted as active, so the line said a dozen
+    things were running when nothing was. Now: answering / held by a live process / tabs."""
+    sessions = [
+        {"id": "w1", "owned": True, "active": True},          # a browser tab, idle
+        {"id": "w2", "owned": True, "active": True},          # a browser tab, answering
+        {"id": "t1", "owned": False, "active": True},         # a live terminal holds it
+        {"id": "t2", "owned": False, "active": False},        # history
+    ]
+    got = _eval("console.log(JSON.stringify(liveCounts(%s, {w2: {state: 'thinking'}})));"
+                % json.dumps(sessions))
+    assert got == {"answering": 1, "terminal": 1, "browser": 2}, got
+    text = _eval("console.log(JSON.stringify(statusText({answering: 1, terminal: 0, browser: 2})));")
+    assert "עונה עכשיו: 1" in text and "טרמינל פתוח: 0" in text and "טאבים בדפדפן: 2" in text, text
+    assert "פעילים" not in text, "the old word is what misled — don't bring it back"
+
+
+
+def test_the_dropdown_counts_every_choice():
+    """One dropdown: which list × from where. Each option shows how many are behind it."""
+    active = [WEB, TERMINAL, JOB]          # JOB is terminal-born
+    history = [ADOPTED, dict(TERMINAL, id="t2")]
+    got = _eval("console.log(JSON.stringify(listChoiceCounts(%s, %s)));"
+                % (json.dumps(active), json.dumps(history)))
+    assert got == {"open|both": 3, "open|web": 1, "open|terminal": 2,
+                   "history|both": 2, "history|web": 1, "history|terminal": 1,
+                   "all|both": 5, "all|web": 2, "all|terminal": 3}, got
+    only_chats = _eval("jobMode = 'chats'; console.log(JSON.stringify(listChoiceCounts(%s, [])));"
+                       % json.dumps(active))
+    assert only_chats["open|terminal"] == 1, "the chats/jobs filter still applies to the counts"
+
+
+def test_each_option_names_both_halves():
+    got = _eval("console.log(JSON.stringify([listChoiceLabel('history|terminal', 4), listChoiceLabel('open|both', 2)]));")
+    assert got == ["היסטוריה · ⌨️ טרמינל (4)", "פעילות · הכל (2)"], got
 
 
 if __name__ == "__main__":

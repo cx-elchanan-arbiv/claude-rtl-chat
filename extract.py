@@ -437,6 +437,9 @@ def main():
 def _run():
     now = time.time()
     files = glob.glob(os.path.join(PROJECTS, "*", "*.jsonl"))
+    # every session that has a transcript at all, before the window below drops the old
+    # ones — so an owned placeholder can tell "never said a word" from "spoke long ago"
+    has_transcript = {os.path.splitext(os.path.basename(f))[0] for f in files}
     # mtime on purpose here: it's the only signal available without reading the file, so
     # it stays the cheap prefilter/cap. A daemon-touched old job therefore still enters the
     # index — and then sorts by its REAL last message, i.e. way down in history.
@@ -545,13 +548,23 @@ def _run():
             "tokens": 0, "out": 0, "last": meta.get("created", int(now)),
             "origin": "web", "bg": False,
             "active": True, "guess": False, "owned": True, "md": None,
+            # no message was ever sent in it (a transcript older than the window still
+            # counts as "spoke") — the page dims these and serve.py closes them after a day
+            "empty": oid not in has_transcript,
         })
     sessions.sort(key=lambda s: s["last"], reverse=True)   # real activity, not file mtime
 
     # "hidden" = how many we actually held back this run (not the size of hidden.json,
     # which can list ids that already fell out of the window) → the page's restore button.
+    # "page" = index.html's version (its mtime). The open page compares it with the one it
+    # loaded and reloads itself when they differ, so a change to the page never needs a
+    # manual refresh. It rides on this file, which the page fetches every second anyway.
+    try:
+        page = int(os.path.getmtime(os.path.join(BASE, "index.html")))
+    except OSError:
+        page = None
     write_atomic(INDEX, json.dumps({"generated": int(now), "hidden": hidden_now,
-                                    "liveness": liveness, "sessions": sessions},
+                                    "liveness": liveness, "page": page, "sessions": sessions},
                                    ensure_ascii=False))
     write_atomic(CACHE, json.dumps(new_cache, ensure_ascii=False))
 

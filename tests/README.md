@@ -22,9 +22,12 @@ its naming convention. `tests/run.py` is the fallback that always works.
 | `test_uploads_sweep.py` | `sweep_uploads()` — the only code here that deletes user files |
 | `test_html_injection.py` | The "one literal `<tag>` swallows the page" bug, turn-boundary detection, and the atomic-write race |
 | `test_extract_index.py` | The session index: real-activity time vs. the file's mtime, `origin`, the `bg` flag, and liveness that ignores the daemon's plumbing |
-| `test_view_filter.py` | The tab strip's whole rule set: the two independent view filters and every combination, where the selection lands when a tab disappears, and how a tab that's only kept for you announces itself |
+| `test_view_filter.py` | The chat list's whole rule set: the two independent view filters and every combination, the open / history / all choice, where the selection lands when a tab disappears, how a tab that's only kept for you announces itself, and the status line's three separate counts |
+| `test_close_empty.py` | `close_empty_owned()` — a browser tab that never got a message closes after a day; one that spoke, a fresh one, or one mid-send is never touched |
+| `test_page_structure.py` | Every element the main script looks up sits BEFORE it in the page — one that doesn't makes the lookup return null and the whole page die on load |
+| `test_live_line.py` | The live working line: `tool_target()` says what a tool works on, thinking is one honest word (the rotating verbs must not come back) |
 | `test_hide_api.py` | Hiding a conversation from history — the list round-trip, a corrupt list, and the rule that an owned chat can't be hidden |
-| `test_send_failure.py` | The send-failure path: `save_failure()` + `parseInterrupted()` + the stderr capture in `run_claude()` itself (a turn that dies must say why) |
+| `test_send_failure.py` | The send-failure path: `save_failure()` + `parseInterrupted()` + the stderr capture in `run_claude()` itself (a turn that dies must say why), telling failures apart (offline / busy / limit), the internet check before a send, and the plain-Hebrew messages |
 | `test_kbfix.py` | ⌨️ תיקון עברית: `convertKbLayout()` converts only words with a Latin letter (already-Hebrew punctuation stays), and both boxes pick their direction per line |
 | `test_pad_view.py` | The render pad's reading layout: the full-bleed table, breakable inline code, the per-block horizontal scroller, zoom and splitter clamping, the 📝 note card's column and 5-line ceiling, the 🕘 history list and each text keeping its own notes — mostly static CSS assertions, because the failure mode is a well-meaning one-line edit |
 

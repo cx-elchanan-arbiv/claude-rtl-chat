@@ -18,6 +18,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -136,6 +137,39 @@ def set_status(sid, **kw):
                 s[k] = v
 
 
+def tool_target(name, inp):
+    """What a tool call is working ON, for the live line: "קורא קובץ: index.html" instead of
+    a bare "קורא קובץ". Short and human, or "" when there's nothing worth showing.
+    (Until 2026-11-21 the line showed only the tool, and between tools it rotated
+    decorative verbs — "מהרהר… שוקל… מעבד…" — that looked like progress and weren't.)"""
+    if not isinstance(inp, dict):
+        return ""
+    name = name or ""
+    path = inp.get("file_path") or inp.get("notebook_path")
+    if path:
+        out = os.path.basename(str(path).rstrip("/"))
+    elif name == "Bash":
+        out = inp.get("description") or inp.get("command") or ""
+    elif name in ("Grep", "Glob"):
+        out = inp.get("pattern") or ""
+    elif name == "WebFetch":
+        from urllib.parse import urlparse
+        url = str(inp.get("url") or "")
+        out = urlparse(url).netloc or url
+    elif name in ("WebSearch", "ToolSearch"):
+        out = inp.get("query") or ""
+    elif name in ("Agent", "Task"):
+        out = inp.get("description") or ""
+    elif name == "Skill":
+        out = inp.get("skill") or ""
+    elif name.startswith("mcp__"):
+        out = inp.get("url") or inp.get("element") or inp.get("query") or ""
+    else:
+        out = ""
+    out = " ".join(str(out).split())          # one line: no newlines from a multi-line command
+    return out[:70] + "…" if len(out) > 70 else out
+
+
 def clear_status(sid):
     with _status_lock:
         _status.pop(sid, None)
@@ -181,7 +215,69 @@ def stopped_by_user(rc):
     return rc in (-15, 143)
 
 
-def save_failure(sid, partial, rc, stderr_text):
+# What kind of failure a turn hit, from the text of the error. The page turns the kind
+# into plain Hebrew (what happened, is the message safe, what to do) and only then shows
+# the raw text, folded away. Until 2026-11-22 a lost connection read "ההודעה לא נשלחה" +
+# "claude יצא בלי הודעת שגיאה" — both false: the message was saved in the transcript, and
+# claude had said exactly what was wrong, on stdout rather than stderr.
+_OFFLINE_HINTS = ("enotfound", "can't reach the api", "cannot reach the api", "econnrefused",
+                  "etimedout", "econnreset", "eai_again", "getaddrinfo", "fetch failed",
+                  "network", "socket hang up", "connection error")
+
+
+def classify_failure(text):
+    t = (text or "").lower()
+    if any(h in t for h in _OFFLINE_HINTS):
+        return "offline"
+    if "overloaded" in t or " 529" in t:
+        return "busy"
+    if "rate limit" in t or "usage limit" in t or " 429" in t:
+        return "limit"
+    if t.startswith("api error"):
+        return "api"
+    return "other"
+
+
+def api_error_text(event):
+    """claude's own "API Error: …" line from a stream-json event, or "". It arrives as the
+    text of an assistant message and again in the final result event."""
+    t = event.get("type")
+    if t == "result" and event.get("is_error"):
+        r = event.get("result")
+        return r.strip() if isinstance(r, str) and r.strip().startswith("API Error") else ""
+    if t == "assistant":
+        for blk in ((event.get("message") or {}).get("content") or []):
+            if isinstance(blk, dict) and blk.get("type") == "text":
+                txt = (blk.get("text") or "").strip()
+                if txt.startswith("API Error"):
+                    return txt
+    return ""
+
+
+def internet_ok(timeout=3.0):
+    """Can we reach the Claude API at all? One TCP connect (DNS included), checked before a
+    send so a message never goes out into a dead network: claude would retry for ~3 minutes
+    and then fail anyway. Fails OPEN (True) whenever it can't judge — a proxy in the way,
+    an odd base URL — so this can only ever save a wait, never block a working send."""
+    if any(os.environ.get(k) for k in ("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy")):
+        return True
+    from urllib.parse import urlparse
+    base = os.environ.get("ANTHROPIC_BASE_URL") or "https://api.anthropic.com"
+    u = urlparse(base)
+    host = u.hostname
+    if not host:
+        return True
+    port = u.port or (443 if u.scheme != "http" else 80)
+    try:
+        socket.create_connection((host, port), timeout=timeout).close()
+        return True
+    except (socket.gaierror, socket.timeout, ConnectionError, OSError):
+        return False
+    except Exception:
+        return True
+
+
+def save_failure(sid, partial, rc, stderr_text, api_error=""):
     """Show the user WHY a turn died. claude's stderr used to go to /dev/null, so a turn
     that failed before emitting a single token looked identical to a turn that finished
     with nothing to say: the browser flashed "התחיל… הסתיים" and left an unanswered message
@@ -191,8 +287,10 @@ def save_failure(sid, partial, rc, stderr_text):
     refuses outright), DNS/API failures during an outage, and a bad flag. The reason
     reaches the page through the same channel the interrupted-reply block already uses."""
     lines = [ln.rstrip() for ln in (stderr_text or "").splitlines() if ln.strip()]
-    tail = "\n".join(lines[-8:])[:1500] or "(claude יצא בלי הודעת שגיאה — ראה את לוג השרת)"
-    blocks = [f"{SEND_FAILED_MARK} rc={rc}", "", tail]
+    tail = "\n".join(filter(None, [api_error, "\n".join(lines[-8:])]))[:1500] or \
+        "(claude יצא בלי הודעת שגיאה — ראה את לוג השרת)"
+    kind = classify_failure(api_error or tail)
+    blocks = [f"{SEND_FAILED_MARK} rc={rc} kind={kind}", "", tail]
     partial = (partial or "").strip()
     if partial:
         blocks += ["", "— מה שכן הוזרם לפני הכישלון —", partial]
@@ -219,6 +317,36 @@ def write_owned(d):
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(d, fh, ensure_ascii=False)
     os.replace(tmp, OWNED)
+
+
+# A browser tab nobody ever wrote in closes itself after a day. Owned tabs count as "open"
+# forever (no process has to hold them), so empty ones from months ago piled up into the
+# "12 פעילים" that made it look like a dozen Claudes were still running (2026-11-21).
+EMPTY_TAB_SECONDS = 24 * 3600
+
+
+def close_empty_owned(now=None):
+    """Close owned chats that were created over EMPTY_TAB_SECONDS ago and never got a
+    message: no transcript anywhere under ~/.claude/projects. A chat with a transcript,
+    however old, is never touched, and neither is one with a send in flight. Nothing is
+    deleted: it only stops being browser-owned. Returns the ids it closed."""
+    now = time.time() if now is None else now
+    with _procs_lock:
+        running = set(_procs)
+    closed = []
+    with _owned_lock:
+        d = read_owned()
+        for sid, meta in list(d.items()):
+            created = (meta or {}).get("created")
+            if not created or now - created < EMPTY_TAB_SECONDS or sid in running:
+                continue
+            if glob.glob(os.path.join(PROJECTS, "*", sid + ".jsonl")):
+                continue
+            del d[sid]
+            closed.append(sid)
+        if closed:
+            write_owned(d)
+    return closed
 
 
 _hidden_lock = threading.Lock()
@@ -307,9 +435,13 @@ def run_claude(sid, text):
            *model_flags, *chrome_flag, *perm_flags]
     env = os.environ.copy()
     env["PATH"] = CHILD_PATH
-    set_status(sid, state="thinking", started=time.time(), detail=None, tokens=0)
+    set_status(sid, state="thinking", started=time.time(), detail=None, tokens=0, target="")
     clear_interrupted(sid)   # this retry supersedes any earlier crashed attempt
     partial = [""]   # live assistant text for this turn, streamed to the browser via /status
+    # output tokens for the WHOLE turn. message_delta counts only its own API message, so the
+    # line used to show the last step's count and sat frozen on it through the next one.
+    tok = {"done": 0, "cur": 0}
+    api_err = [""]   # claude's own "API Error: …" line, if the API failed under it
     ok = False       # did the turn finish cleanly? if not, we keep the streamed text
     rc = None        # claude's exit code, for the failure block
     # stderr to a temp FILE, not a pipe: we're busy draining stdout for the whole run, and
@@ -335,22 +467,32 @@ def run_claude(sid, text):
                 e = json.loads(line)
             except Exception:
                 continue
+            api_err[0] = api_error_text(e) or api_err[0]
+            if e.get("type") == "assistant":
+                # the finished message, tool inputs complete: say what each tool works on
+                for blk in ((e.get("message") or {}).get("content") or []):
+                    if isinstance(blk, dict) and blk.get("type") == "tool_use":
+                        set_status(sid, state="tool", detail=blk.get("name"),
+                                   target=tool_target(blk.get("name"), blk.get("input")))
+                continue
             if e.get("type") != "stream_event":
                 continue
             ev = e.get("event") or {}
             et = ev.get("type")
             if et == "message_start":
                 partial[0] = ""
+                tok["done"] += tok["cur"]
+                tok["cur"] = 0
                 set_status(sid, partial="")
             elif et == "content_block_start":
                 cb = ev.get("content_block") or {}
                 bt = cb.get("type")
                 if bt == "thinking":
-                    set_status(sid, state="thinking", detail=None)
+                    set_status(sid, state="thinking", detail=None, target="")
                 elif bt == "text":
-                    set_status(sid, state="responding", detail=None)
+                    set_status(sid, state="responding", detail=None, target="")
                 elif bt == "tool_use":
-                    set_status(sid, state="tool", detail=cb.get("name"))
+                    set_status(sid, state="tool", detail=cb.get("name"), target="")
             elif et == "content_block_delta":
                 delta = ev.get("delta") or {}
                 if delta.get("type") == "text_delta" and delta.get("text"):
@@ -359,10 +501,11 @@ def run_claude(sid, text):
             elif et == "message_delta":
                 u = ev.get("usage") or {}
                 if u.get("output_tokens"):
-                    set_status(sid, tokens=u["output_tokens"])
+                    tok["cur"] = u["output_tokens"]
+                    set_status(sid, tokens=tok["done"] + tok["cur"])
         proc.wait(timeout=600)
         rc = proc.returncode
-        ok = rc in (0, None)
+        ok = rc in (0, None) and not api_err[0]   # an API error is a failure even on rc=0
         if not ok:
             print(f"[send {sid[:8]}] rc={rc}", flush=True)
     except Exception as e:
@@ -386,7 +529,7 @@ def run_claude(sid, text):
             if stopped_by_user(rc):
                 save_interrupted(sid, partial[0])
             else:
-                save_failure(sid, partial[0], rc, err_text)
+                save_failure(sid, partial[0], rc, err_text, api_err[0])
         clear_status(sid)
 
 
@@ -630,6 +773,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             with _owned_lock:                      # only browser-owned chats are writable
                 if sid not in read_owned():
                     return self._json(403, {"error": "not an owned session"})
+            if not internet_ok():
+                # refuse NOW, before claude writes the message into the transcript: the page
+                # keeps it in the box (with its files) and says why
+                return self._json(503, {"error": "offline"})
             if files:
                 refs = ", ".join(files)
                 text = (text + f"\n\n[קבצים מצורפים — קרא אותם עם הכלי Read: {refs}]").strip()
@@ -645,7 +792,16 @@ class Server(http.server.ThreadingHTTPServer):
 
 
 def extract_loop():
+    n = 0
     while True:
+        if n % 60 == 0:                   # once a minute is plenty for a one-day rule
+            try:
+                closed = close_empty_owned()
+                if closed:
+                    print("closed empty tabs:", ", ".join(c[:8] for c in closed), flush=True)
+            except Exception as e:
+                print("close_empty_owned error:", e, flush=True)
+        n += 1
         try:
             extract.main()
         except Exception as e:

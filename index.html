@@ -24,7 +24,7 @@
   /* header lives OUTSIDE the scroll area → it can never scroll away */
   header { flex: 0 0 auto; background: var(--code-bg); border-bottom: 1px solid var(--border); }
   #bar {
-    display: flex; align-items: center; gap: 10px;
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
     padding: 7px 16px; font-size: 13px; color: var(--muted);
   }
   #dot { width: 9px; height: 9px; border-radius: 50%; background: #f38ba8; transition: background .3s; }
@@ -34,56 +34,64 @@
   #workState.work { color: #f9e2af; background: rgba(249,226,175,.14); }
   #workState.ready { color: var(--new); background: rgba(166,227,161,.13); }
   /* two INDEPENDENT view filters (source, kind) + the history toggle, all combinable */
-  #viewSel, #jobSel {
+  /* chats / jobs: under the list's dropdown, with "מוסתרים ↩︎" beside it when there are any */
+  #sideRow { display: flex; gap: 6px; margin-top: 6px; align-items: center; }
+  #jobSel {
+    flex: 1 1 auto; min-width: 0; cursor: pointer;
     background: var(--bg); color: var(--muted);
-    border: 1px solid var(--border); border-radius: 7px; padding: 3px 8px; font-size: 12px;
+    border: 1px solid var(--border); border-radius: 7px; padding: 4px 8px; font-size: 12.5px;
   }
-  #viewSel { margin-inline-start: auto; }
-  #viewSel.filtered, #jobSel.filtered { color: var(--fg); border-color: var(--accent); }
+  #jobSel.filtered { color: var(--fg); border-color: var(--accent); }
   /* restore what you hid from history — only rendered when something is hidden */
   #unhideBtn {
     cursor: pointer; user-select: none; border: 1px dashed var(--border); border-radius: 7px;
     padding: 3px 9px; color: var(--muted); background: var(--bg); font-size: 12px;
   }
   #unhideBtn:hover { color: var(--fg); border-color: var(--accent); }
-  #histBtn {
-    cursor: pointer; user-select: none;
-    border: 1px solid var(--border); border-radius: 7px; padding: 3px 10px;
-    color: var(--muted); background: var(--bg); font-size: 12px;
+  /* ── the chat list: an ordinary scrollable column down the right side. It used to be a
+     sideways strip of tabs across the top, which hid most chats behind ‹ › arrows. The
+     body makes room for it, so nothing in the page ever sits under it. ── */
+  /* ...and on the left it makes room for the rail (tasks + ⌨️ fixer), so the chat column
+     can be wide without its left side sliding under the rail. The header still spans the
+     whole width: the rail starts below it. */
+  body { padding-right: var(--side-w, 270px); padding-left: calc(var(--rail-w, 282px) + 34px); }
+  header, footer { margin-left: calc(-1 * (var(--rail-w, 282px) + 34px)); }
+  #side {
+    position: fixed; top: 0; right: 0; bottom: 0; width: var(--side-w, 270px); z-index: 30;
+    display: flex; flex-direction: column;
+    background: var(--code-bg); border-left: 1px solid var(--border);
   }
-  #histBtn.on { color: var(--fg); border-color: var(--accent); }
-  #tabs { display: flex; gap: 6px; overflow-x: auto; padding: 8px 16px 0;
-    overscroll-behavior-x: contain; scroll-behavior: smooth;
-    scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
-  /* slim, always-there strip scrollbar so horizontal scrolling is discoverable */
-  #tabs::-webkit-scrollbar { height: 7px; }
+  /* פעילות / היסטוריה / הכל — one dropdown with the counts */
+  #sideTop { flex: 0 0 auto; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+  #listSel {
+    width: 100%; cursor: pointer; background: var(--bg); color: var(--fg);
+    border: 1px solid var(--border); border-radius: 7px; padding: 5px 8px; font-size: 13px;
+  }
+  #listSel:hover { border-color: var(--accent); }
+  #tabs {
+    flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+    display: flex; flex-direction: column; gap: 5px; padding: 8px 8px 16px;
+    scrollbar-width: thin; scrollbar-color: var(--border) transparent;
+  }
+  #tabs::-webkit-scrollbar { width: 7px; }
   #tabs::-webkit-scrollbar-track { background: transparent; }
   #tabs::-webkit-scrollbar-thumb { background: var(--border); border-radius: 6px; }
   #tabs::-webkit-scrollbar-thumb:hover { background: #45475a; }
-  /* ‹ › arrows to scroll the tab strip with a click — shown only when it overflows */
-  #tabStrip { position: relative; }
-  /* subtle edge chevrons: a soft fade of the header bg with a small muted arrow,
-     like a normal scrollable tab bar — brightens on hover */
-  .tabArrow {
-    position: absolute; top: 8px; bottom: 0; width: 38px; z-index: 5;
-    display: none; align-items: center; border: none; cursor: pointer;
-    color: var(--muted); font-size: 17px; line-height: 1; padding: 0 4px;
-    transition: color .12s;
-  }
-  #tabArrowL { left: 0;  justify-content: flex-start;
-    background: linear-gradient(to right, var(--code-bg) 38%, transparent); }
-  #tabArrowR { right: 0; justify-content: flex-end;
-    background: linear-gradient(to left, var(--code-bg) 38%, transparent); }
-  .tabArrow:hover { color: var(--fg); }
-  #tabStrip.canL #tabArrowL { display: flex; }
-  #tabStrip.canR #tabArrowR { display: flex; }
-  .tab, #histBtn, #content details.tool > summary, #content a { cursor: pointer; }
+  #tabs .secHead { color: var(--muted); font-size: 12px; font-weight: 600; padding: 8px 4px 1px; }
+  #tabs .secHead:first-child { padding-top: 0; }
+  #tabs .none { color: var(--muted); font-size: 13px; text-align: center; padding: 18px 6px; }
+  /* drag the list's left edge to make it wider or narrower — remembered across refreshes */
+  #sideGrip { position: absolute; top: 0; bottom: 0; left: -4px; width: 8px; cursor: col-resize; z-index: 2; }
+  #sideGrip:hover, body.sideDrag #sideGrip { background: rgba(137,180,250,.45); }
+  body.sideDrag { cursor: col-resize; user-select: none; }
+  .tab, #content details.tool > summary, #content a { cursor: pointer; }
   .tab {
     flex: 0 0 auto; cursor: pointer; user-select: none;
-    padding: 6px 13px 8px; border: 1px solid var(--border); border-bottom: none;
-    border-radius: 9px 9px 0 0; background: var(--bg); color: var(--muted);
-    font-size: 14px; max-width: 270px; position: relative; line-height: 1.4;
+    padding: 7px 12px 8px; border: 1px solid var(--border);
+    border-radius: 9px; background: var(--bg); color: var(--muted);
+    font-size: 14px; position: relative; line-height: 1.4;
   }
+  .tab:hover { border-color: #45475a; }
   .tab.active { color: var(--fg); border-color: var(--accent); }
   .tab.hist { opacity: .72; }
   /* a tab held on screen only because you're reading it — it does NOT belong to the strip
@@ -91,9 +99,17 @@
      reverse) can never be mistaken for the real thing again. */
   .tab.pinned { border-style: dashed; opacity: 1; }
   .tab .name { font-weight: 600; font-size: 14.5px; display: block; white-space: nowrap;
-    overflow: hidden; text-overflow: ellipsis; max-width: 250px; }
+    overflow: hidden; text-overflow: ellipsis; }
   .tab .sub { color: var(--muted); display: block; white-space: nowrap;
-    overflow: hidden; text-overflow: ellipsis; max-width: 250px; font-size: 12.5px; }
+    overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; }
+  /* where the chat came from, small at the end of its second line: דפדפן / טרמינל */
+  .tab .src {
+    position: absolute; bottom: 8px; inset-inline-end: 9px;
+    font-size: 10.5px; line-height: 1.5; padding: 0 6px; border-radius: 6px;
+    border: 1px solid var(--border); color: var(--muted); background: var(--code-bg);
+  }
+  .tab .src.web { color: var(--accent); border-color: rgba(137,180,250,.35); }
+  .tab .sub { padding-inline-end: 52px; }
   .tab .ping { display: none; position: absolute; top: 5px; inset-inline-start: 6px;
     width: 7px; height: 7px; border-radius: 50%; background: var(--new); }
   .tab.haschange .ping { display: block; }
@@ -106,7 +122,7 @@
   #wrap::-webkit-scrollbar-thumb { background: var(--border); border-radius: 7px;
     border: 2px solid var(--bg); }
   #wrap::-webkit-scrollbar-thumb:hover { background: #45475a; }
-  #content { max-width: 860px; margin: 0 auto; padding: 22px 28px 90px; direction: rtl; text-align: right; }
+  #content { max-width: 1040px; margin: 0 auto; padding: 22px 28px 90px; direction: rtl; text-align: right; }
   #content h3 { line-height: 1.4; margin: 1.4em 0 .3em; color: var(--accent); font-size: 1em; }
   /* per-turn separation: your messages get a warm tinted box, Claude's stay as-is */
   #content .turn { border-radius: 12px; padding: 2px 18px 10px; margin: 22px 0; }
@@ -188,27 +204,25 @@
   #empty { color: var(--muted); text-align: center; margin-top: 60px; }
 
   /* ===== 📋 פנקס-תצוגה (render pad) — הדבק טקסט גולמי → תצוגה יפה RTL, ללא AI ===== */
-  /* the tabs on the right edge: 📋 פנקס, and 🕘 היסטוריה under it */
-  #padDock {
-    position: fixed; right: 0; top: 44%; z-index: 45;
-    display: flex; flex-direction: column; gap: 6px;
-  }
+  /* its two buttons, 📋 פנקס and 🕘 היסטוריה, head the left rail, above ⌨️ תיקון עברית —
+     the spot the tasks had before they moved up to the top bar (2026-11-22). Before that
+     they were tabs on the window's right edge, where the chat list lives now. */
+  #padDock { flex: 0 0 auto; display: flex; gap: 10px; margin-bottom: 6px; }
   #padFab, #padHistFab {
+    flex: 1 1 0; text-align: center;
     background: var(--code-bg); color: var(--accent);
-    border: 1px solid var(--accent); border-right: none;
-    border-radius: 10px 0 0 10px; padding: 12px 9px;
-    font-size: 13px; font-weight: 600; cursor: pointer; user-select: none;
-    writing-mode: vertical-rl; letter-spacing: 1px;
-    box-shadow: -2px 2px 10px rgba(0,0,0,.4); transition: background .15s, color .15s;
+    border: 1px solid var(--accent); border-radius: 10px; padding: 8px 10px;
+    font-size: 13.5px; font-weight: 600; cursor: pointer; user-select: none; white-space: nowrap;
+    box-shadow: 0 6px 22px rgba(0,0,0,.55); transition: background .15s, color .15s;
   }
   #padHistFab { color: var(--muted); border-color: var(--border); font-weight: 500; }
   #padFab:hover, #padHistFab:hover, #padHistFab.on {
     background: var(--accent); color: var(--bg); border-color: var(--accent);
   }
-  /* 🕘 the list beside the tabs. Centred on the window, not on the tabs, so it stays on
-     screen in a short window; past 80vh it scrolls inside. */
+  /* 🕘 the list drops down under its button (top/right/max-height set on open); past the
+     window's bottom it scrolls inside */
   #padHist {
-    position: fixed; right: 46px; top: 50%; transform: translateY(-50%); z-index: 46;
+    position: fixed; top: 60px; left: 300px; z-index: 61;
     display: none; width: min(360px, calc(100vw - 70px)); max-height: 80vh; overflow-y: auto;
     background: var(--code-bg); border: 1px solid var(--border); border-radius: 12px;
     box-shadow: 0 10px 40px rgba(0,0,0,.6);
@@ -426,7 +440,7 @@
     flex: 0 0 auto; background: transparent; padding: 8px 16px 16px;
   }
   #composeInner {
-    max-width: 820px; margin: 0 auto; display: flex; gap: 8px; align-items: flex-end;
+    max-width: 1000px; margin: 0 auto; display: flex; gap: 8px; align-items: flex-end;
     background: var(--bg); border: 1px solid var(--border); border-radius: 16px;
     padding: 8px 10px; box-shadow: 0 2px 14px rgba(0,0,0,.25);
   }
@@ -474,18 +488,33 @@
   #kbfixInline.flash { border-color: #4ade80; color: #4ade80; }
   /* ── left rail: stacks the daily-tasks widget above the keyboard-fixer ── */
   #leftRail {
-    position: fixed; left: 14px; top: var(--rail-top, 104px); z-index: 60; width: 282px;
+    position: fixed; left: 14px; top: var(--rail-top, 104px); z-index: 60;
+    width: calc(var(--rail-w, 282px) + 10px); padding-right: 10px;   /* the gutter holds #railGrip */
     display: flex; flex-direction: column; gap: 12px;
     max-height: calc(100vh - var(--rail-top, 104px) - 18px); overflow-y: auto; overscroll-behavior: contain;
     scrollbar-width: none;
   }
   #leftRail::-webkit-scrollbar { display: none; }
+  /* the rail's right edge: drag it to make the tasks / fixer column wider or narrower */
+  #railGrip { position: absolute; top: 0; bottom: 0; right: 1px; width: 7px; border-radius: 4px; cursor: col-resize; }
+  #railGrip:hover, body.railDrag #railGrip { background: rgba(166,227,161,.45); }
+  body.railDrag { cursor: col-resize; user-select: none; }
 
-  /* 📝 daily tasks / sticky-notes widget */
-  #notes {
-    flex: 0 0 auto; background: #292621; border: 2px solid #f9e2af; border-radius: 12px;
-    box-shadow: 0 6px 22px rgba(0,0,0,.55); direction: rtl; overflow: hidden;
+  /* 📝 daily tasks: a button in the top bar (with the open count) and a panel that drops
+     down under it. Until 2026-11-22 the panel headed the left rail. */
+  #notesFab {   /* the far left end of the top bar */
+    cursor: pointer; user-select: none; white-space: nowrap; margin-inline-start: auto;
+    border: 1px solid #f9e2af; border-radius: 7px; padding: 3px 11px;
+    color: #f9e2af; background: var(--bg); font-size: 13px; font-weight: 600;
   }
+  #notesFab:hover, #notesFab.on { background: #f9e2af; color: var(--bg); }
+  #notes {
+    position: fixed; top: 60px; left: 300px; z-index: 62; display: none;
+    width: min(340px, calc(100vw - 40px)); max-height: 75vh; overflow-y: auto;
+    background: #292621; border: 2px solid #f9e2af; border-radius: 12px;
+    box-shadow: 0 10px 40px rgba(0,0,0,.6); direction: rtl;
+  }
+  #notes.open { display: block; }
   #notesHead {
     display: flex; justify-content: space-between; align-items: center; gap: 8px;
     cursor: pointer; padding: 9px 12px; background: rgba(249,226,175,.12);
@@ -494,8 +523,7 @@
   #notesTitle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #notesToggle { color: #f9e2af; font-size: 11px; flex: 0 0 auto; }
   /* peek: visible only when collapsed; body: visible only when expanded */
-  #notes:not(.collapsed) #notesPeek { display: none; }
-  #notes.collapsed #notesBody { display: none; }
+  #notesPeek { display: none !important; }   /* the 3-task peek was for the collapsed rail panel */
   #notesPeek { padding: 7px 11px 11px; display: flex; flex-direction: column; gap: 6px; }
   .peekItem { display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--fg);
     white-space: nowrap; overflow: hidden; }
@@ -573,7 +601,7 @@
      Hebrew placeholder on the right */
   #kbfixIn:placeholder-shown { direction: rtl; text-align: right; }
   #kbfixIn {
-    width: 100%; box-sizing: border-box; resize: vertical; min-height: 58px; max-height: 30vh;
+    width: 100%; box-sizing: border-box; resize: none; min-height: 40px; height: 74px;
     background: var(--code-bg); color: var(--fg); border: 1px solid var(--border);
     border-radius: 8px; padding: 7px 8px; font: inherit; font-size: 14px;
     outline: none;
@@ -589,6 +617,15 @@
   }
   #kbfixOut.empty { color: var(--muted); font-style: italic; background: var(--code-bg); border-color: var(--border); }
   #kbfixActions { display: flex; gap: 8px; }
+  /* drag handles: between the two boxes (sizes the top one) and under the result. A bar you
+     can see, because the textarea's own corner handle went unnoticed. Sizes are remembered. */
+  .kbGrip { height: 10px; margin: -6px 0; cursor: row-resize; position: relative; flex: 0 0 auto; }
+  .kbGrip::after {
+    content: ''; position: absolute; left: 50%; top: 3px; width: 44px; height: 4px;
+    transform: translateX(-50%); border-radius: 3px; background: var(--border);
+  }
+  .kbGrip:hover::after, body.kbDrag .kbGrip.dragging::after { background: var(--new); width: 70px; }
+  body.kbDrag { cursor: row-resize; user-select: none; }
   #kbfix button {
     cursor: pointer; border: 1px solid var(--border); border-radius: 8px;
     padding: 6px 12px; background: var(--bg); color: var(--fg);
@@ -610,7 +647,12 @@
   /* ✕ on a closed conversation = hide it from history (reversible, nothing is deleted) */
   .tab.hist:not(.owned) .close { display: block; }
   .tab.hist:not(.owned) { padding-inline-end: 22px; }
+  /* what's alive behind a tab: ⌨️ a live claude process holds it, ⏳ a reply is being
+     written now (wins over ⌨️). No mark = just a tab; dimmed = never got a message. */
+  .tab.termlive .name::before { content: '⌨️ '; }
   .tab.busy .name::before { content: '⏳ '; }
+  .tab.empty { opacity: .5; }
+  .tab.empty.active { opacity: .8; }
   #working { display: none; flex: 0 0 auto; align-items: center; gap: 9px;
     padding: 8px 16px; font-size: 14px; color: var(--accent);
     background: var(--code-bg); border-top: 1px solid var(--border); }
@@ -619,7 +661,7 @@
   #working.done .pdot { background: var(--new); animation: none; }
   /* floating "jump to latest" button — shown only when scrolled up */
   #toBottom {
-    position: fixed; bottom: 100px; right: 26px;
+    position: fixed; bottom: 100px; right: calc(var(--side-w, 270px) + 26px);
     display: none; z-index: 40; cursor: pointer; border: 1px solid var(--border);
     width: 40px; height: 40px; border-radius: 50%;
     background: var(--bg); color: var(--fg); font-size: 19px; line-height: 1;
@@ -658,6 +700,22 @@
     background: transparent; border-radius: 8px; padding: 3px 12px; font-size: 12.5px;
   }
   #content .turn.interrupted .intDismiss:hover { border-color: #f9a13f; color: #f9a13f; }
+  /* a failed send: what happened in plain words first, the raw error folded away */
+  #content .turn.interrupted .intexplain { margin: .3em 0 .6em; }
+  #content .turn.interrupted details.intdetails { color: var(--muted); font-size: 13px; }
+  #content .turn.interrupted details.intdetails > summary { cursor: pointer; }
+  #content .turn.interrupted .intRetry {
+    cursor: pointer; border: 1px solid var(--accent); color: var(--bg); background: var(--accent);
+    border-radius: 8px; padding: 3px 14px; font-size: 13px; font-weight: 600; margin-inline-end: 8px;
+  }
+  #content .turn.interrupted .intRetry:disabled { opacity: .6; cursor: default; }
+  /* why a send didn't go out — the message is back in the box; gone on the next keystroke */
+  #sendErr {
+    display: none; max-width: 1000px; margin: 8px auto 0; padding: 8px 14px;
+    border: 1px solid #f9a13f; border-radius: 10px; background: rgba(249,161,63,.10);
+    color: #f9e2af; font-size: 14px;
+  }
+  #sendErr.on { display: block; }
   body.drag::after {
     content: '⬇︎ שחרר כדי לצרף לשיחה'; position: fixed; inset: 0; z-index: 50;
     display: flex; align-items: center; justify-content: center; font-size: 22px;
@@ -684,29 +742,64 @@
         <option value="haiku">🧠 Haiku</option>
         <option value="fable">🧠 Fable</option>
       </select>
-      <select id="viewSel" title="לפי מקור: מה שנפתח כאן בדפדפן, מה שנפתח בטרמינל, או שניהם">
-        <option value="both">💻 דפדפן + ⌨️ טרמינל</option>
-        <option value="web">💻 דפדפן</option>
-        <option value="terminal">⌨️ טרמינל</option>
-      </select>
-      <select id="jobSel" title="לפי סוג: שיחות שדיברת בהן, ג'ובים שהטרמינל הריץ ברקע, או שניהם">
-        <option value="both">💬 שיחות + ⚙︎ ג'ובים</option>
-        <option value="chats">💬 שיחות</option>
-        <option value="jobs">⚙︎ ג'ובים</option>
-      </select>
-      <span id="unhideBtn" style="display:none"></span>
-      <span id="histBtn" style="display:none"></span>
-    </div>
-    <div id="tabStrip">
-      <button id="tabArrowL" class="tabArrow" title="טאבים ישנים יותר">‹</button>
-      <div id="tabs"></div>
-      <button id="tabArrowR" class="tabArrow" title="טאבים חדשים יותר">›</button>
+      <span id="notesFab" title="המשימות להיום — לחץ כדי לפתוח">📝 משימות</span>
     </div>
   </header>
+  <aside id="side">
+    <div id="sideGrip" title="גרור כדי להרחיב או לצמצם את הרשימה (דאבל-קליק: רוחב רגיל)"></div>
+    <div id="sideTop">
+      <select id="listSel" title="מה להציג ברשימה: פעילות, היסטוריה (השבוע האחרון) או הכל — ומאיפה: הכל, מהדפדפן או מהטרמינל. נשמר גם אחרי סגירה.">
+        <optgroup label="פעילות">
+          <option value="open|both">פעילות · הכל</option>
+          <option value="open|web">פעילות · 💻 דפדפן</option>
+          <option value="open|terminal">פעילות · ⌨️ טרמינל</option>
+        </optgroup>
+        <optgroup label="היסטוריה">
+          <option value="history|both">היסטוריה · הכל</option>
+          <option value="history|web">היסטוריה · 💻 דפדפן</option>
+          <option value="history|terminal">היסטוריה · ⌨️ טרמינל</option>
+        </optgroup>
+        <optgroup label="הכל (פעילות למעלה, היסטוריה מתחת)">
+          <option value="all|both">הכל · הכל</option>
+          <option value="all|web">הכל · 💻 דפדפן</option>
+          <option value="all|terminal">הכל · ⌨️ טרמינל</option>
+        </optgroup>
+      </select>
+      <div id="sideRow">
+        <select id="jobSel" title="לפי סוג: שיחות שדיברת בהן, ג'ובים שהטרמינל הריץ ברקע, או שניהם">
+          <option value="both">💬 שיחות + ⚙︎ ג'ובים</option>
+          <option value="chats">💬 שיחות</option>
+          <option value="jobs">⚙︎ ג'ובים</option>
+        </select>
+        <span id="unhideBtn" style="display:none"></span>
+      </div>
+    </div>
+    <div id="tabs"></div>
+  </aside>
+  <!-- 📝 the tasks panel: drops down under 📝 משימות in the top bar -->
+  <div id="notes">
+    <div id="notesHead">
+      <span id="notesTitle">📝 משימות</span>
+      <span id="notesToggle">▼</span>
+    </div>
+    <div id="notesPeek"></div>
+    <div id="notesBody">
+      <div id="notesAdd">
+        <input id="notesInput" type="text" placeholder="הוסף משימה… (Enter)">
+        <button id="notesAddBtn" title="הוסף משימה">＋</button>
+      </div>
+      <ul id="notesList"></ul>
+      <div id="notesDoneBar">
+        <button id="notesDoneToggle">▸ משימות שהושלמו (0)</button>
+        <div id="notesDone" class="hidden"></div>
+      </div>
+    </div>
+  </div>
   <div id="wrap"><div id="content"><p id="empty">ממתין לסשנים…</p></div></div>
   <button id="toBottom" title="גלול להודעה האחרונה">↓</button>
   <div id="working"></div>
   <div id="chips"></div>
+  <div id="sendErr" role="alert"></div>
   <div id="compose">
     <div id="composeInner">
       <select id="permLive" title="רמת-הרשאה לשיחה הנוכחית — משפיעה על ההודעה הבאה">
@@ -729,31 +822,20 @@
   </div>
   <div id="composeNote" style="display:none"></div>
   <div id="leftRail">
-    <div id="notes" class="collapsed">
-      <div id="notesHead">
-        <span id="notesTitle">📝 משימות</span>
-        <span id="notesToggle">▼</span>
-      </div>
-      <div id="notesPeek"></div>
-      <div id="notesBody">
-        <div id="notesAdd">
-          <input id="notesInput" type="text" placeholder="הוסף משימה… (Enter)">
-          <button id="notesAddBtn" title="הוסף משימה">＋</button>
-        </div>
-        <ul id="notesList"></ul>
-        <div id="notesDoneBar">
-          <button id="notesDoneToggle">▸ משימות שהושלמו (0)</button>
-          <div id="notesDone" class="hidden"></div>
-        </div>
-      </div>
+    <!-- 📋 the render pad's two buttons -->
+    <div id="padDock">
+      <div id="padFab" title="פנקס-תצוגה — הדבק טקסט וקבל תצוגה יפה RTL (ללא AI)">📋 פנקס</div>
+      <div id="padHistFab" title="פנקס מהיסטוריה — 7 הטקסטים האחרונים שהיו בפנקס">🕘 היסטוריה</div>
     </div>
     <div id="kbfix">
       <div id="kbfixHead">⌨️ תיקון עברית <span id="kbfixToggle">▼</span></div>
       <div id="kbfixBody">
         <div class="kbfixLabel">מה שיצא באנגלית</div>
         <textarea id="kbfixIn" rows="3" dir="auto" placeholder="לחץ כאן — יודבק מהלוח ויומר לעברית"></textarea>
+        <div id="kbfixSplit" class="kbGrip" title="גרור למעלה או למטה כדי לשנות את גודל התיבה העליונה (דאבל-קליק: גודל רגיל)"></div>
         <div class="kbfixLabel out">בעברית ↓</div>
         <div id="kbfixOut" class="empty" dir="auto">הפלט בעברית יופיע כאן</div>
+        <div id="kbfixOutGrip" class="kbGrip" title="גרור למעלה או למטה כדי לשנות את גודל תיבת התוצאה (דאבל-קליק: גודל רגיל)"></div>
         <div id="kbfixActions">
           <button id="kbfixGo" title="לוקח את מה שבלוח, שם בתיבה וממיר — כמו 📋 פנקס">📥 הדבק והמר</button>
           <button id="kbfixCopy">📋 העתק</button>
@@ -761,6 +843,7 @@
         </div>
       </div>
     </div>
+    <div id="railGrip" title="גרור ימינה או שמאלה כדי להרחיב או לצמצם (דאבל-קליק: רוחב רגיל)"></div>
   </div>
   <footer><span id="foot-max"></span><span id="foot-tok"></span></footer>
 <script>
@@ -832,8 +915,7 @@
   const elWrap = document.getElementById('wrap');
   const elDot = document.getElementById('dot');
   const elStatus = document.getElementById('status');
-  const elHist = document.getElementById('histBtn');
-  const elViewSel = document.getElementById('viewSel');
+  const elListSel = document.getElementById('listSel');
   const elJobSel = document.getElementById('jobSel');
   const elUnhide = document.getElementById('unhideBtn');
   const elFootTok = document.getElementById('foot-tok');
@@ -871,35 +953,64 @@
     window.addEventListener('resize', setTop);
   })();
 
-  // let a normal (vertical) mouse-wheel scroll the tab strip sideways — many mice/trackpads
-  // can't scroll a horizontal strip otherwise, so the far tabs were unreachable.
-  // Use scrollBy (not scrollLeft=…), because the strip's `scroll-behavior: smooth` makes a
-  // direct scrollLeft assignment animate async — readback can't tell if it moved. In this
-  // RTL strip a NEGATIVE left delta walks toward the hidden/older tabs; positive returns.
-  elTabs.addEventListener('wheel', (e) => {
-    if (elTabs.scrollWidth - elTabs.clientWidth <= 1) return;   // nothing to scroll
-    const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
-    if (!delta) return;
-    elTabs.scrollBy({ left: -delta, behavior: 'instant' });
-    e.preventDefault();
-  }, { passive: false });
-
-  // clickable ‹ › arrows — the always-visible way to reach far tabs (no wheel/scrollbar needed).
-  // RTL strip: scrollLeft runs 0 (newest, right) → −max (oldest, left).
-  const elTabStrip = document.getElementById('tabStrip');
-  const elArrowL = document.getElementById('tabArrowL');
-  const elArrowR = document.getElementById('tabArrowR');
-  function updateTabArrows() {
-    const max = elTabs.scrollWidth - elTabs.clientWidth;
-    const sl = elTabs.scrollLeft;                       // 0 … −max
-    elTabStrip.classList.toggle('canL', max > 1 && sl > -max + 1);   // older tabs exist to the left
-    elTabStrip.classList.toggle('canR', max > 1 && sl < -1);         // newer tabs exist to the right
+  // A panel edge you can drag, remembered across refreshes. Shared by the chat list's width
+  // and the ⌨️ fixer's three handles. The saved size is clamped again on load, so a value
+  // saved on a big screen can't open off the edge of a small one.
+  //   apply(px)  sets the size;  read()  the current size;  key  the localStorage key
+  //   dir  +1 when dragging right/down grows it, −1 when dragging left/up does
+  function clampSize(v, min, max) { return Math.round(Math.min(Math.max(v, min), max)); }
+  function makeDragHandle(handle, opt) {
+    const saved = parseFloat(localStorage.getItem(opt.key));
+    if (saved) opt.apply(clampSize(saved, opt.min, opt.max()));
+    handle.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      const start = opt.axis === 'x' ? e.clientX : e.clientY;
+      const from = opt.read();
+      document.body.classList.add(opt.bodyClass);
+      handle.classList.add('dragging');
+      const move = (ev) => {
+        const pos = opt.axis === 'x' ? ev.clientX : ev.clientY;
+        opt.apply(clampSize(from + opt.dir * (pos - start), opt.min, opt.max()));
+      };
+      const up = () => {
+        document.removeEventListener('mousemove', move);
+        document.removeEventListener('mouseup', up);
+        document.body.classList.remove(opt.bodyClass);
+        handle.classList.remove('dragging');
+        localStorage.setItem(opt.key, String(opt.read()));
+      };
+      document.addEventListener('mousemove', move);
+      document.addEventListener('mouseup', up);
+    });
+    handle.addEventListener('dblclick', () => { opt.reset(); localStorage.removeItem(opt.key); });
   }
-  const tabPage = () => Math.max(120, elTabs.clientWidth * 0.7);
-  elArrowL.addEventListener('click', () => elTabs.scrollBy({ left: -tabPage(), behavior: 'smooth' }));
-  elArrowR.addEventListener('click', () => elTabs.scrollBy({ left:  tabPage(), behavior: 'smooth' }));
-  elTabs.addEventListener('scroll', updateTabArrows, { passive: true });
-  window.addEventListener('resize', updateTabArrows);
+
+  // Drop a popover under its button: right edges lined up (RTL), unless that runs off the
+  // window's left side — then left edges. Never past the bottom: it scrolls inside instead.
+  // Call AFTER the popover is shown, so its width can be measured.
+  function placeUnder(pop, anchor) {
+    const r = anchor.getBoundingClientRect();
+    const w = pop.offsetWidth || 340;
+    let left = r.right - w;
+    if (left < 8) left = Math.min(r.left, window.innerWidth - w - 8);
+    pop.style.left = Math.max(8, left) + 'px';
+    pop.style.right = 'auto';
+    pop.style.top = (r.bottom + 8) + 'px';
+    pop.style.maxHeight = Math.max(160, window.innerHeight - r.bottom - 24) + 'px';
+  }
+
+  // the chat list's width: its LEFT edge is the handle, so dragging left (−x) widens it
+  (function () {
+    const root = document.documentElement.style;
+    const side = document.getElementById('side');
+    makeDragHandle(document.getElementById('sideGrip'), {
+      key: 'rtl-side-w', axis: 'x', dir: -1, min: 190, max: () => Math.max(220, window.innerWidth * 0.45),
+      bodyClass: 'sideDrag',
+      read: () => side.getBoundingClientRect().width,
+      apply: (px) => root.setProperty('--side-w', px + 'px'),
+      reset: () => root.removeProperty('--side-w'),
+    });
+  })();
 
   // raw tool name (e.g. "Bash", "mcp__playwright__browser_evaluate") → readable Hebrew
   function friendlyTool(detail) {
@@ -908,7 +1019,8 @@
       Bash: 'מריץ פקודה', Read: 'קורא קובץ', Edit: 'עורך קובץ', Write: 'כותב קובץ',
       MultiEdit: 'עורך קובץ', Glob: 'מחפש קבצים', Grep: 'מחפש בקוד', LS: 'רושם תיקייה',
       WebFetch: 'טוען דף אינטרנט', WebSearch: 'מחפש באינטרנט', TodoWrite: 'מעדכן מטלות',
-      Task: 'מריץ סוכן', NotebookEdit: 'עורך מחברת',
+      Task: 'מריץ סוכן', Agent: 'מריץ סוכן', NotebookEdit: 'עורך מחברת',
+      Skill: 'טוען סקיל', ToolSearch: 'טוען כלים',
     };
     if (map[detail]) return map[detail];
     const m = detail.match(/^mcp__([a-z0-9_-]+?)__(.+)$/i);   // mcp__server__tool
@@ -927,10 +1039,10 @@
     }
     return detail;
   }
-  // live "alive" indicator bits — a braille spinner + gerunds that rotate while it thinks,
-  // so the status feels like the terminal's "Spinning… · thinking more" rather than a frozen line
+  // live "alive" indicator: a braille spinner + what is REALLY happening. Every word on this
+  // line comes from the stream. Until 2026-11-21, while thinking it rotated decorative verbs
+  // every 3s ("מהרהר… שוקל… מעבד…") that read as progress and were all the same state.
   const SPIN = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
-  const THINK_WORDS = ['חושב', 'מהרהר', 'מתכנן', 'שוקל', 'מנתח', 'מעבד', 'רוקם רעיון', 'מצרף קצוות'];
   let spinFrame = 0;
   function elapsedSecs(st) {
     return st && st.started ? Math.max(0, Math.floor(Date.now() / 1000 - st.started)) : 0;
@@ -938,18 +1050,21 @@
   function fmtElapsed(secs) {
     return secs < 60 ? secs + ' שנ׳' : Math.floor(secs / 60) + ' דק׳ ' + (secs % 60) + ' שנ׳';
   }
-  function workLabel(st, secs) {
+  // tool → what it works on, from serve.py's tool_target(): "🔧 קורא קובץ: serve.py".
+  // The target is wrapped in FSI…PDI (a bidi isolate that works in plain textContent): an
+  // English target otherwise swallowed the next number, so "2 דק׳" jumped beside the verb.
+  function workLabel(st) {
     const s = st.state;
-    if (s === 'tool') return '🔧 ' + friendlyTool(st.detail);
+    if (s === 'tool') return '🔧 ' + friendlyTool(st.detail) + (st.target ? ': \u2068' + st.target + '\u2069' : '');
     if (s === 'responding') return '✍️ כותב';
-    if (s === 'thinking') return '🤔 ' + THINK_WORDS[Math.floor((secs || 0) / 3) % THINK_WORDS.length] + '…';
+    if (s === 'thinking') return '🤔 חושב…';
     return '⏳ עובד';
   }
   // the body text of the bottom working line (spinner + label + elapsed + tokens)
   function workBodyText(st) {
     const secs = elapsedSecs(st);
-    let txt = SPIN[spinFrame % SPIN.length] + ' ' + workLabel(st, secs) + ' · ' + fmtElapsed(secs);
-    if (st.tokens) txt += ' · ' + fmtTok(st.tokens) + ' טוקנים';
+    let txt = SPIN[spinFrame % SPIN.length] + ' ' + workLabel(st) + ' · ' + fmtElapsed(secs);
+    if (st.tokens) txt += ' · ' + fmtTok(st.tokens) + ' טוקנים עד עכשיו';
     return txt;
   }
   function renderWorking() {
@@ -1125,13 +1240,18 @@
   const _urlId = new URLSearchParams(location.search).get('id');
   let selectedId = _urlId || localStorage.getItem('rtl-selected') || null;
   if (_urlId) localStorage.setItem('rtl-selected', _urlId);
-  let showHistory = localStorage.getItem('rtl-hist') === '1';
   // THREE independent view controls, combinable in any mix — that's the point of keeping
   // them separate rather than one "all/web/terminal/history" list:
   //   viewMode  by source: 'both' | 'web' (opened here) | 'terminal' (mirrored)
   //   jobMode   by kind:   'both' | 'chats' (you talked in it) | 'jobs' (bg agents)
-  //   showHistory          open chats, or closed ones — never both at once
+  //   listMode  which list: 'open' | 'history' (closed) | 'all' (open on top, history below)
   // All three are pure view state: nothing is closed, stopped or hidden from the server.
+  const LIST_MODES = ['open', 'history', 'all'];
+  // before the side list there was only an on/off history button ('rtl-hist' = '1')
+  function normalizeListMode(v, oldHist) {
+    return LIST_MODES.indexOf(v) >= 0 ? v : (oldHist === '1' ? 'history' : 'open');
+  }
+  let listMode = normalizeListMode(localStorage.getItem('rtl-listmode'), localStorage.getItem('rtl-hist'));
   const VIEW_MODES = ['both', 'web', 'terminal'];
   const JOB_MODES = ['both', 'chats', 'jobs'];
   // 'all' was this filter's original name before it said what it actually showed
@@ -1155,14 +1275,6 @@
   let pendingId = _urlId || null;       // a just-created chat that may not be in sessions.json yet
                                         // (URL-opened chat counts as pending so compose shows at once)
 
-  // vertical mouse-wheel scrolls the tab strip sideways (trackpad h-scroll still native)
-  elTabs.addEventListener('wheel', (e) => {
-    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-      elTabs.scrollLeft += e.deltaY;
-      e.preventDefault();
-    }
-  }, { passive: false });
-
   // remember each chat's scroll position → restored on tab switch (per-tab, never shared)
   function updateToBottom() {
     const atBottom = (elWrap.scrollTop + elWrap.clientHeight) >= (elWrap.scrollHeight - 90);
@@ -1174,9 +1286,44 @@
   });
   elToBottom.onclick = () => { elWrap.scrollTop = elWrap.scrollHeight; updateToBottom(); };
 
-  elHist.onclick = () => {
-    showHistory = !showHistory;
-    localStorage.setItem('rtl-hist', showHistory ? '1' : '0');
+  // ONE dropdown answers both "which list" and "from where" (2026-11-22): its value is
+  // "<listMode>|<viewMode>", e.g. "history|terminal". Each option carries its count, so you
+  // see how many are behind a choice before you make it. Both halves are saved separately
+  // in localStorage (rtl-listmode, rtl-viewmode), so the choice survives a refresh, closing
+  // the browser and a restart.
+  const LIST_LABEL = { open: 'פעילות', history: 'היסטוריה', all: 'הכל' };
+  const SRC_LABEL = { both: 'הכל', web: '💻 דפדפן', terminal: '⌨️ טרמינל' };
+  function inSourceMode(s, src) { return src === 'both' || (src === 'web' ? isWeb(s) : !isWeb(s)); }
+  // counts for every option, honouring the kind filter (chats / jobs) but not the source one
+  function listChoiceCounts(active, history) {
+    const out = {};
+    const a = active.filter(inKind), h = history.filter(inKind);
+    for (const src of VIEW_MODES) {
+      const na = a.filter(s => inSourceMode(s, src)).length;
+      const nh = h.filter(s => inSourceMode(s, src)).length;
+      out['open|' + src] = na; out['history|' + src] = nh; out['all|' + src] = na + nh;
+    }
+    return out;
+  }
+  function listChoiceLabel(value, n) {
+    const [list, src] = value.split('|');
+    return LIST_LABEL[list] + ' · ' + SRC_LABEL[src] + ' (' + n + ')';
+  }
+  function paintListModes(counts) {
+    [...elListSel.options].forEach(o => {
+      const t = listChoiceLabel(o.value, (counts || {})[o.value] || 0);
+      if (o.textContent !== t) o.textContent = t;
+    });
+    const v = listMode + '|' + viewMode;
+    if (elListSel.value !== v) elListSel.value = v;
+  }
+  elListSel.value = listMode + '|' + viewMode;
+  elListSel.onchange = () => {
+    [listMode, viewMode] = elListSel.value.split('|');
+    localStorage.setItem('rtl-listmode', listMode);
+    localStorage.setItem('rtl-viewmode', viewMode);
+    elTabs.scrollTop = 0;
+    afterFilterChange();       // lands you on a visible chat if this one left the list
   };
 
   // ---- restore everything hidden from history (the way back out of a ✕) ----
@@ -1186,11 +1333,10 @@
       body: JSON.stringify({}) }).then(() => tick());
   };
 
-  // ---- the two view filters (source, kind) — independent, ANDed, each persisted ----
-  elViewSel.value = viewMode;
+  // ---- the two view filters (source, kind) — independent, ANDed, each persisted. The
+  // source one lives in the list's dropdown (above); the kind one in the top bar. ----
   elJobSel.value = jobMode;
   function paintFilters() {
-    elViewSel.classList.toggle('filtered', viewMode !== 'both');
     elJobSel.classList.toggle('filtered', jobMode !== 'both');
   }
   paintFilters();
@@ -1209,11 +1355,6 @@
     }
     tick();
   }
-  elViewSel.onchange = () => {
-    viewMode = elViewSel.value;
-    localStorage.setItem('rtl-viewmode', viewMode);
-    afterFilterChange();
-  };
   elJobSel.onchange = () => {
     jobMode = elJobSel.value;
     localStorage.setItem('rtl-jobmode', jobMode);
@@ -1307,21 +1448,61 @@
     elWrap.scrollTop = elWrap.scrollHeight;
   }
 
+  // ---- sending, and what happens when it can't go out (2026-11-22) -------------------
+  // A send either goes out or stays in your box — never somewhere in between. With no
+  // internet, the server refuses at once (a 2-second check, serve.internet_ok) instead of
+  // letting claude retry for 3 minutes and fail; the text and its files come straight back
+  // into the box, with a line saying why. Any other refusal does the same.
+  async function postSend(id, text, files) {
+    if (navigator.onLine === false) return { ok: false, error: 'offline' };   // no network at all
+    try {
+      const r = await fetch('/send', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, text, files })
+      });
+      if (r.ok) return { ok: true };
+      let j = {};
+      try { j = await r.json(); } catch (e) { /* not json */ }
+      return { ok: false, error: j.error || ('HTTP ' + r.status) };
+    } catch (e) { return { ok: false, error: 'server' }; }
+  }
+  function sendErrorText(err) {
+    if (err === 'offline') return '📡 אין חיבור לאינטרנט — ההודעה לא נשלחה. היא נשארה בתיבה, עם הקבצים. שלח שוב כשהרשת חוזרת.';
+    if (err === 'server') return '🔌 השרת של הצ׳אט לא עונה — ההודעה לא נשלחה והיא נשארה בתיבה. נסה שוב בעוד רגע.';
+    if (err === 'not an owned session') return '🔒 אי אפשר לכתוב בשיחה הזו מכאן — ההודעה נשארה בתיבה.';
+    return '⛔ השליחה נכשלה (' + err + ') — ההודעה נשארה בתיבה.';
+  }
+  const elSendErr = document.getElementById('sendErr');
+  function showSendError(err) { elSendErr.textContent = sendErrorText(err); elSendErr.classList.add('on'); }
+  function hideSendError() { elSendErr.classList.remove('on'); }
+  elMsg.addEventListener('input', hideSendError);
+
   async function sendMsg() {
     const text = elMsg.value.trim();
-    const files = pendingFiles.map(f => f.path);
+    const sentFiles = pendingFiles.slice();
+    const files = sentFiles.map(f => f.path);
     if ((!text && !files.length) || !selectedId) return;
+    const id = selectedId;
+    hideSendError();
     elMsg.value = ''; elMsg.style.height = 'auto';
-    localStorage.removeItem(draftKey(selectedId));   // sent → drop the saved draft
+    localStorage.removeItem(draftKey(id));           // sent → drop the saved draft
     appendOptimistic(text, files);                   // show it immediately
-    pendingFiles = []; if (selectedId) filesByTab[selectedId] = []; renderChips();
+    pendingFiles = []; filesByTab[id] = []; renderChips();
     elSend.disabled = true; elSend.textContent = 'שולח…';
-    try {
-      await fetch('/send', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: selectedId, text, files })
-      });
-    } catch (e) { removeOptimistic(); elMsg.value = text; }   // restore on failure
+    const res = await postSend(id, text, files);
+    if (!res.ok) {
+      // didn't go out → everything back where it was: text (and its saved draft) + files
+      removeOptimistic();
+      if (selectedId === id) {
+        elMsg.value = text;
+        elMsg.dispatchEvent(new Event('input', { bubbles: true }));   // auto-grow + save draft
+        pendingFiles = sentFiles; filesByTab[id] = sentFiles; renderChips();
+      } else {
+        if (text) localStorage.setItem(draftKey(id), text);
+        filesByTab[id] = sentFiles;
+      }
+      showSendError(res.error);
+    }
     setTimeout(() => { elSend.textContent = 'שלח'; updateSendState(); }, 600);
   }
   elSend.onclick = sendMsg;
@@ -1361,6 +1542,9 @@
       outEl.scrollTop = 0;
     }
     inEl.addEventListener('input', render);
+    // text carried over a self-reload of the page (checkPageVersion), restored once
+    const carried = sessionStorage.getItem('rtl-kbfix-carry');
+    if (carried) { sessionStorage.removeItem('rtl-kbfix-carry'); inEl.value = carried; render(); }
     // one click, like 📋 פנקס: take what's on the clipboard, put it in the box, convert
     async function pasteFromClipboard() {
       try {
@@ -1388,6 +1572,33 @@
     head.addEventListener('click', () => {
       wrap.classList.toggle('collapsed');
       tgl.textContent = wrap.classList.contains('collapsed') ? '▲' : '▼';
+    });
+
+    // three handles, each remembered across refreshes; double-click puts one back
+    //   between the boxes → the top box's height;  under the result → the result's height;
+    //   the rail's right edge → the whole left column's width (tasks + fixer + pad buttons)
+    makeDragHandle(document.getElementById('kbfixSplit'), {
+      key: 'rtl-kbfix-in-h', axis: 'y', dir: 1, min: 40, max: () => window.innerHeight * 0.7,
+      bodyClass: 'kbDrag',
+      read: () => inEl.getBoundingClientRect().height,
+      apply: (px) => { inEl.style.height = px + 'px'; },
+      reset: () => { inEl.style.height = ''; },
+    });
+    makeDragHandle(document.getElementById('kbfixOutGrip'), {
+      key: 'rtl-kbfix-out-h', axis: 'y', dir: 1, min: 40, max: () => window.innerHeight * 0.8,
+      bodyClass: 'kbDrag',
+      read: () => outEl.getBoundingClientRect().height,
+      // a set height replaces the automatic one: no ceiling, and it stays put when empty
+      apply: (px) => { outEl.style.height = px + 'px'; outEl.style.maxHeight = 'none'; },
+      reset: () => { outEl.style.height = ''; outEl.style.maxHeight = ''; },
+    });
+    const rootStyle = document.documentElement.style;
+    makeDragHandle(document.getElementById('railGrip'), {
+      key: 'rtl-rail-w', axis: 'x', dir: 1, min: 220, max: () => Math.max(260, window.innerWidth * 0.5),
+      bodyClass: 'railDrag',
+      read: () => wrap.getBoundingClientRect().width,
+      apply: (px) => rootStyle.setProperty('--rail-w', px + 'px'),
+      reset: () => rootStyle.removeProperty('--rail-w'),
     });
   })();
 
@@ -1666,6 +1877,28 @@
     return { suffix: '', title: 'מה שפתוח נקבע לפי התהליכים שמחזיקים את הסשנים בפועל.' };
   }
 
+  // The top status line, split three ways. It used to read "12 פעילים", and every browser
+  // tab ever opened counted — they're "open" with no process behind them — so it looked
+  // like a dozen Claudes were running when not one was (2026-11-21).
+  //   answering — a reply is being written right now (a send from this page)
+  //   terminal  — a live claude process holds the session (a terminal, or a background job)
+  //   browser   — tabs opened here; open, but nothing runs until you send
+  function liveCounts(sessions, running) {
+    const list = sessions || [];
+    return {
+      answering: Object.keys(running || {}).length,
+      terminal: list.filter(s => s.active && !s.owned).length,
+      browser: list.filter(s => s.owned).length,
+    };
+  }
+  function statusText(c) {
+    return '⏳ עונה עכשיו: ' + c.answering + ' · ⌨️ טרמינל פתוח: ' + c.terminal +
+      ' · 💻 טאבים בדפדפן: ' + c.browser;
+  }
+  const STATUS_TITLE = 'עונה עכשיו = Claude כותב תשובה ברגע זה.\n' +
+    'טרמינל פתוח = תהליך claude חי מחזיק את השיחה (טרמינל, או ג\'וב ברקע).\n' +
+    'טאבים בדפדפן = שיחות שנפתחו כאן. הן פתוחות, אבל שום דבר לא רץ בהן עד שתשלח.';
+
   function originNote(s) {
     if (s.origin === 'web') return 'נפתח בדפדפן';
     if (s.origin === 'mixed') return 'התחיל בטרמינל, אומץ לדפדפן';
@@ -1682,6 +1915,7 @@
     tab.className = 'tab' + (s.id === selectedId ? ' active' : '') + (isHist ? ' hist' : '') +
       (isPinned ? ' pinned' : '') +
       (s.owned ? ' owned' : '') + (statusMap[s.id] ? ' busy' : '') +
+      (s.active && !s.owned ? ' termlive' : '') + (s.empty ? ' empty' : '') +
       (doneTabs[s.id] && s.id !== selectedId ? ' finished' : '');
     tab.dataset.id = s.id;
     const changed = seenAt[s.id] !== undefined && actAt(s) > seenAt[s.id];
@@ -1691,10 +1925,13 @@
        : isHist ? '<span class="close" title="הסתר מההיסטוריה (הפיך — התמלול לא נמחק)">✕</span>'
        : '') +
       '<span class="name">' + esc(tabName(s)) + '</span>' +
+      '<span class="src ' + (isWeb(s) ? 'web' : 'term') + '">' + (isWeb(s) ? 'דפדפן' : 'טרמינל') + '</span>' +
       '<span class="sub">' + pin.prefix + (s.guess ? '≈ ' : '') +
       (s.bg ? '⚙︎ job · ' : '') + esc(s.project) +
       ' · ' + fmtTime(actAt(s)) + '</span>';
     tab.title = 'דאבל-קליק לשינוי שם · ' + esc(s.short) + ' · ' + originNote(s) + pin.note +
+      (s.active && !s.owned ? ' · ⌨️ תהליך claude חי מחזיק את השיחה הזו' : '') +
+      (s.empty ? ' · לא נשלחה בה אף הודעה (תיסגר לבד אחרי יממה)' : '') +
       (s.guess ? ' · ≈ "פתוח" כאן הוא ניחוש — לא הצלחנו לזהות תהליך שמחזיק את השיחה' : '');
     const closeEl = tab.querySelector('.close');
     if (closeEl) closeEl.onclick = (e) => {
@@ -1747,18 +1984,49 @@
   // filter to a mode whose history is empty (every history entry is terminal-born, so
   // "מהדפדפן" has none) left the strip on an empty history list while the היסטוריה button
   // hid itself for being empty — no tabs and no way back except changing the filter.
-  function histOn(history) { return showHistory && history.length > 0; }
+  function histOn(history) { return listMode === 'history' && history.length > 0; }
+  // every chat the list is showing, in order ('all' = open first, then history)
+  function shownList(active, history) {
+    if (listMode === 'all') return active.concat(history);
+    return histOn(history) ? history : active;
+  }
+  // What the side list draws: sections of {head, rows: [{s, isHist, isPinned}]}.
+  // 'all' shows both lists under their own headings, so nothing needs pinning there. The
+  // other two modes show one list, plus the chat you're reading on top if it's in the other.
+  function listSections(active, history) {
+    const row = (s, isHist, isPinned) => ({ s, isHist, isPinned });
+    if (listMode === 'all') {
+      return [
+        { head: 'פעילות', rows: active.map(s => row(s, false, false)) },
+        { head: 'היסטוריה', rows: history.map(s => row(s, true, false)) },
+      ].filter(sec => sec.rows.length);
+    }
+    const on = histOn(history);
+    const pinned = (on ? active : history).filter(s => s.id === selectedId);
+    return [{ head: null, rows: pinned.map(s => row(s, !on, true))
+      .concat((on ? history : active).map(s => row(s, on, false))) }];
+  }
 
   function renderTabs(active, history) {
+    const keepTop = elTabs.scrollTop;          // a tick must not jump the list you're scrolling
     elTabs.innerHTML = '';
-    const histIds = new Set(history.map(s => s.id));
-    const on = histOn(history);
-    const shown = on ? history : active;
-    const pinned = (on ? active : history).filter(s => s.id === selectedId);
-    const pinnedIds = new Set(pinned.map(s => s.id));
-    pinned.concat(shown).forEach(s =>
-      elTabs.appendChild(makeTab(s, histIds.has(s.id), pinnedIds.has(s.id))));
-    requestAnimationFrame(updateTabArrows);   // refresh ‹ › arrow visibility for the new tab set
+    const sections = listSections(active, history);
+    sections.forEach(sec => {
+      if (sec.head) {
+        const h = document.createElement('div');
+        h.className = 'secHead';
+        h.textContent = sec.head + ' (' + sec.rows.length + ')';
+        elTabs.appendChild(h);
+      }
+      sec.rows.forEach(r => elTabs.appendChild(makeTab(r.s, r.isHist, r.isPinned)));
+    });
+    if (!elTabs.querySelector('.tab')) {
+      const none = document.createElement('div');
+      none.className = 'none';
+      none.textContent = listMode === 'history' ? 'אין שיחות בהיסטוריה' : 'אין שיחות פעילות';
+      elTabs.appendChild(none);
+    }
+    elTabs.scrollTop = keepTop;
   }
 
   async function fetchContent(sel) {
@@ -1877,15 +2145,40 @@
   // "התשובה נקטעה" is a lie that cost an afternoon: six sends failed with rc=1 while the
   // page cheerfully said "הסתיים".
   const SEND_FAILED_MARK = '[send-failed]';
+  // line 1 is "[send-failed] rc=1 kind=offline" (kind since 2026-11-22; older files have
+  // none and read as 'other')
   function parseInterrupted(raw) {
     const txt = (raw || '').trim();
-    if (!txt.startsWith(SEND_FAILED_MARK)) return { failed: null, text: txt };
+    if (!txt.startsWith(SEND_FAILED_MARK)) return { failed: null, kind: null, text: txt };
     const nl = txt.indexOf('\n');
+    const head = (nl < 0 ? txt : txt.slice(0, nl)).slice(SEND_FAILED_MARK.length).trim();
+    const km = head.match(/\s*kind=(\w+)/);
     return {
-      failed: (nl < 0 ? txt : txt.slice(0, nl)).slice(SEND_FAILED_MARK.length).trim() || 'rc=?',
+      failed: head.replace(/\s*kind=\w+/, '').trim() || 'rc=?',
+      kind: km ? km[1] : 'other',
       text: nl < 0 ? '' : txt.slice(nl + 1).trim(),
     };
   }
+  // What to tell you about a failed turn: what happened, whether your message is safe, and
+  // what to do — in that order, in plain words. When the API failed (every kind but
+  // 'other'), claude had already written your message into the conversation, so it isn't
+  // lost and "נסה שוב" only has to ask for the answer. The raw error stays, folded away.
+  function failInfo(kind) {
+    const saved = 'ההודעה שלך שמורה בשיחה, אבל עוד לא נענתה.';
+    switch (kind) {
+      case 'offline': return { title: '📡 אין חיבור לאינטרנט',
+        body: 'Claude לא הצליח להגיע לשרת שלו. ' + saved + ' כשהרשת חוזרת, לחץ "נסה שוב".', retry: true };
+      case 'busy': return { title: '⏳ השרת של Claude עמוס כרגע',
+        body: saved + ' נסה שוב בעוד דקה.', retry: true };
+      case 'limit': return { title: '🚦 הגעת למגבלת השימוש',
+        body: saved + ' אפשר לנסות שוב כשהמגבלה מתאפסת (רואים אותה בשורה למטה).', retry: true };
+      case 'api': return { title: '⚠️ שגיאה בשרת של Claude',
+        body: saved + ' אפשר לנסות שוב.', retry: true };
+      default: return { title: '⛔ השליחה נכשלה',
+        body: 'Claude לא הצליח לרוץ, ולכן ייתכן שההודעה לא נשמרה. הסיבה בפרטים למטה.', retry: false };
+    }
+  }
+  const RETRY_TEXT = '(שליחה חוזרת: ההודעה הקודמת שלי לא נענתה בגלל תקלה. ענה עליה עכשיו.)';
 
   async function renderInterrupted(sel) {
     if (!sel) return;
@@ -1903,19 +2196,37 @@
     interruptedBusy = false;
     if (sel.id !== selectedId) return;             // tab switched mid-fetch
     let b = existing();
-    const { failed, text } = parseInterrupted(txt);
+    const { failed, kind, text } = parseInterrupted(txt);
     txt = text;
     if (!txt && !failed) { if (b) b.remove(); return; }
+    // the poll redraws this block every second — leave it alone while it says the same
+    // thing, or a click on "נסה שוב" / an opened "פרטים" would keep getting reset
+    const sig = (failed || '') + '|' + kind + '|' + txt;
+    if (b && b.parentNode === elContent && b.dataset.sig === sig) return;
     if (!b || b.parentNode !== elContent) {
       b = document.createElement('div'); b.id = 'interrupted'; b.className = 'turn assistant interrupted';
       elContent.appendChild(b);
     }
-    const head = failed
-      ? '<h3>⛔ שגיאת שליחה · <span class="intbadge">ההודעה לא נשלחה (' + esc(failed) + ')</span></h3>'
-      : '<h3>🤖 Claude · <span class="intbadge">⚠️ התשובה נקטעה — לא נשמרה בתמלול</span></h3>';
-    b.innerHTML = head +
-      (window.marked ? marked.parse(boxToMd(txt.replace(/</g, '&lt;'))) : '<div style="white-space:pre-wrap">' + esc(txt) + '</div>') +
-      '<div class="intactions"><button class="intDismiss">סגור הודעה זו</button></div>';
+    b.dataset.sig = sig;
+    const rendered = window.marked ? marked.parse(boxToMd(txt.replace(/</g, '&lt;')))
+                                   : '<div style="white-space:pre-wrap">' + esc(txt) + '</div>';
+    if (failed) {
+      const f = failInfo(kind);
+      b.innerHTML = '<h3>' + f.title + '</h3>' +
+        '<p class="intexplain">' + esc(f.body) + '</p>' +
+        '<details class="intdetails"><summary>פרטים טכניים (' + esc(failed) + ')</summary>' + rendered + '</details>' +
+        '<div class="intactions">' + (f.retry ? '<button class="intRetry">🔄 נסה שוב</button>' : '') +
+        '<button class="intDismiss">סגור הודעה זו</button></div>';
+    } else {
+      b.innerHTML = '<h3>🤖 Claude · <span class="intbadge">⚠️ התשובה נקטעה — לא נשמרה בתמלול</span></h3>' +
+        rendered + '<div class="intactions"><button class="intDismiss">סגור הודעה זו</button></div>';
+    }
+    const rb = b.querySelector('.intRetry');
+    if (rb) rb.onclick = async () => {
+      rb.disabled = true; rb.textContent = 'שולח…';
+      const res = await postSend(sel.id, RETRY_TEXT, []);
+      if (!res.ok) { rb.disabled = false; rb.textContent = '🔄 נסה שוב'; showSendError(res.error); }
+    };
     b.querySelector('.intDismiss').onclick = async () => {
       b.remove();
       try {
@@ -1957,6 +2268,42 @@
     renderWorking(); renderStreaming(); updateDocTitle(); updateWorkState(); paintTabStates(); updateToBottom();
   }
 
+  // ---- the page reloads itself when index.html changes (2026-11-21) --------------------
+  // A change to this page used to show only after a manual refresh. extract.py now puts
+  // index.html's version in sessions.json, which tick() fetches every second anyway, so
+  // watching it costs nothing. The reload waits until it is safe:
+  //   - the file has been still for 10s (an edit in progress may be half-done)
+  //   - no reply is being written (that's also when Claude edits this very file)
+  //   - you're not in the middle of something: typing in the last 8s, the 📋 pad open,
+  //     an attachment waiting to be sent, a panel edge being dragged, a task half-typed
+  // Nothing is lost: compose drafts are already saved per chat, and the ⌨️ fixer's text
+  // is carried across the reload (pageCarry below).
+  const PAGE_STILL_MS = 10000, TYPING_MS = 8000;
+  function shouldReloadPage(p) {
+    return !!(p.loaded && p.current && p.current !== p.loaded &&
+              p.stillMs >= PAGE_STILL_MS && !p.running && !p.busy);
+  }
+  let pageLoaded = null, pageSeen = { v: null, at: 0 }, lastKeyAt = 0;
+  document.addEventListener('keydown', () => { lastKeyAt = Date.now(); }, true);
+  function pageBusy() {
+    const pad = document.getElementById('pad');
+    const task = document.getElementById('notesInput');
+    return (Date.now() - lastKeyAt < TYPING_MS) ||
+      !!(pad && pad.classList.contains('open')) || pendingFiles.length > 0 ||
+      /\b(sideDrag|railDrag|kbDrag)\b/.test(document.body.className) ||
+      !!(task && task.value.trim());
+  }
+  function checkPageVersion(v) {
+    if (!v) return;                                   // an older server: no version to watch
+    if (pageLoaded === null) { pageLoaded = v; return; }
+    if (v !== pageSeen.v) pageSeen = { v, at: Date.now() };
+    if (!shouldReloadPage({ loaded: pageLoaded, current: v, stillMs: Date.now() - pageSeen.at,
+                            running: Object.keys(statusMap).length > 0, busy: pageBusy() })) return;
+    const kb = document.getElementById('kbfixIn');
+    if (kb && kb.value) sessionStorage.setItem('rtl-kbfix-carry', kb.value);
+    location.reload();
+  }
+
   async function tick() {
     try {
       try { window._owned = await (await fetch('owned.json?t=' + Date.now(), { cache: 'no-store' })).json() || {}; }
@@ -1964,6 +2311,7 @@
       const res = await fetch('sessions.json?t=' + Date.now(), { cache: 'no-store' });
       if (!res.ok) throw new Error(res.status);
       const data = await res.json();
+      checkPageVersion(data.page);
       const sessions = data.sessions || [];
       window._all = sessions;            // unfiltered, for afterFilterChange's candidate search
       let active = sessions.filter(s => s.active);
@@ -1973,20 +2321,19 @@
       // them the moment you switch back.
       ({ active, history } = applyStableOrder(active, history));
       // ...then the view filter. The chat you're reading is never filtered out from under
-      // you: an explicit mode change re-selects (elViewSel.onchange), a tick never does.
+      // you: an explicit mode change re-selects (elListSel.onchange), a tick never does.
+      const choiceCounts = listChoiceCounts(active, history);
       const keep = s => inView(s) || s.id === selectedId;
       active = active.filter(keep);
       history = history.filter(keep);
       window._active = active; window._history = history;   // for instant re-render on rename
       elDot.classList.add('live');
-      const filtered = (viewMode !== 'both' || jobMode !== 'both');
       const live = livenessNote(data.liveness);
-      elStatus.textContent = 'חי · ' + active.length + ' פעיל' + (active.length === 1 ? '' : 'ים') +
-        live.suffix + (filtered ? ' · מסונן' : '') + ' · מתעדכן אוטומטית';
-      elStatus.title = live.title;
-      elHist.style.display = history.length ? 'inline-block' : 'none';
-      elHist.className = showHistory ? 'on' : '';
-      elHist.textContent = (showHistory ? '▾ ' : '▸ ') + 'היסטוריה (' + history.length + ')';
+      // counted on the UNFILTERED list: this line answers "what is alive on this machine",
+      // not "what does the list show" (the list's own buttons carry those counts)
+      elStatus.textContent = statusText(liveCounts(sessions, statusMap)) + live.suffix;
+      elStatus.title = STATUS_TITLE + '\n' + live.title;
+      paintListModes(choiceCounts);
       const hiddenCount = data.hidden || 0;
       elUnhide.style.display = hiddenCount ? 'inline-block' : 'none';
       elUnhide.textContent = '🕓 מוסתרים (' + hiddenCount + ') ↩︎';
@@ -1994,7 +2341,7 @@
 
       sessions.forEach(s => { if (seenAt[s.id] === undefined) seenAt[s.id] = actAt(s); });
       // candidates if the selection vanished: whatever strip is on screen, else anything.
-      const shown = histOn(history) ? history : active;
+      const shown = shownList(active, history);
       const pool = shown.length ? shown : active.concat(history);
       // only re-select when the chat is really GONE from the index — being hidden by the
       // history toggle or the view filter must not move you (and don't reset away from a
@@ -2062,9 +2409,11 @@
         d.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
     }
     const setTitle = () => { elTitle.textContent = '📝 משימות ליום ' + WD[new Date().getDay()] + ' אלחנן'; };
+    const elFab = $('notesFab');
 
     function render() {
       setTitle();
+      elFab.textContent = '📝 משימות' + (state.active.length ? ' (' + state.active.length + ')' : '');
       // peek (collapsed) — up to 3 open tasks
       if (!state.active.length) {
         elPeek.innerHTML = '<div class="notesEmpty">אין משימות פתוחות 🎉</div>';
@@ -2149,17 +2498,24 @@
     });
     elAdd.onclick = add;
     elInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
-    elHead.addEventListener('click', () => {
-      elNotes.classList.toggle('collapsed');
-      const collapsed = elNotes.classList.contains('collapsed');
-      elTgl.textContent = collapsed ? '▼' : '▲';
-      localStorage.setItem('rtl-notes-collapsed', collapsed ? '1' : '0');
+    // the panel drops down under 📝 משימות in the top bar; its own head closes it, and so
+    // does a click anywhere outside it (a prompt() for a closing note doesn't count)
+    function closeNotes() { elNotes.classList.remove('open'); elFab.classList.remove('on'); }
+    elFab.addEventListener('click', () => {
+      if (elNotes.classList.contains('open')) { closeNotes(); return; }
+      elNotes.classList.add('open'); elFab.classList.add('on');
+      placeUnder(elNotes, elFab);
+      elInput.focus();
     });
+    elTgl.textContent = '✕';
+    elTgl.title = 'סגור';
+    elHead.addEventListener('click', closeNotes);
+    document.addEventListener('mousedown', (e) => {
+      if (elNotes.classList.contains('open') && !elNotes.contains(e.target) && !elFab.contains(e.target)) closeNotes();
+    });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeNotes(); });
     elDoneTgl.onclick = () => { elDone.classList.toggle('hidden'); render(); };
 
-    if (localStorage.getItem('rtl-notes-collapsed') === '0') {
-      elNotes.classList.remove('collapsed'); elTgl.textContent = '▲';
-    }
     render();
     setInterval(setTitle, 60000);   // keep the weekday title fresh across midnight
   })();
@@ -2172,10 +2528,6 @@
 </script>
 
 <!-- ===== 📋 פנקס-תצוגה (render pad) ===== -->
-<div id="padDock">
-  <div id="padFab" title="פנקס-תצוגה — הדבק טקסט וקבל תצוגה יפה RTL (ללא AI)">📋 פנקס</div>
-  <div id="padHistFab" title="פנקס מהיסטוריה — 7 הטקסטים האחרונים שהיו בפנקס">🕘 היסטוריה</div>
-</div>
 <div id="padHist"></div>
 <div id="pad">
   <div id="padPanel">
@@ -2423,6 +2775,7 @@
       if (hist.classList.contains('open')) { closeHist(); return; }
       renderHist();
       hist.classList.add('open');
+      placeUnder(hist, histFab);                  // drop down under the button
       histFab.classList.add('on');
     };
     document.addEventListener('click', e => {

@@ -13,16 +13,27 @@ Everything runs locally. Your conversations never leave your machine.
 ## Features
 
 - **RTL rendering** — right-aligned Hebrew/Arabic; code blocks & tables stay LTR.
-- **Multi-session tabs** — one tab per open terminal; switch freely; closed-by-accident
-  sessions are recoverable from history.
+- **Chat list on the right** — a scrollable column (drag its edge to resize) with one
+  dropdown on top: which list (open / history / both) × from where (all / browser /
+  terminal), each option with its count, remembered across restarts. Every chat carries a
+  small "דפדפן" / "טרמינל" label. Closed-by-accident sessions are recoverable from
+  history. ⌨️ marks a chat a live `claude` process holds, ⏳ one answering now; a tab
+  that never got a message is dimmed and closes itself after a day.
+- **Honest status line** — "answering now · terminal open · browser tabs", counted
+  separately, so an idle browser tab never reads as something running.
 - **Real open-terminal detection** — "active" means an actually-running `claude`
   process (via live processes + cwd), not a time guess.
 - **Bidirectional chat** — `➕ new chat` + a compose box that drives a headless
   `claude -p` session (`--session-id` / `--resume`), reply rendered RTL.
   - **Per-chat folder picker** (which project the chat runs in; default `~`).
   - **Files & images** — attach (📎), paste, or drag-and-drop, with image previews.
-  - **Live working indicator** — 🤔 thinking / ✍️ writing / 🔧 tool, elapsed + tokens.
+  - **Live working indicator** — 🤔 thinking / ✍️ writing / 🔧 the tool and what it works
+    on (`קורא קובץ: serve.py`), elapsed + the whole reply's tokens.
   - **⏹ Stop** — SIGTERM the run (heal-transcript safety net), then continue.
+  - **Honest failures** — no internet → the send is refused in ~2s and the message stays in
+    the box with its files. A turn that fails mid-way says what happened in plain Hebrew
+    (no internet / server busy / usage limit), whether the message is safe, and offers
+    "🔄 נסה שוב"; the raw error is folded underneath.
   - **Close (✕)** a chat → moves it to history.
 - **Readable tool blocks** — Edit/Write/Bash/Read and plans/questions render
   collapsible & readable (no escaped-`\n` garbage).

@@ -241,5 +241,94 @@ def test_text_that_merely_mentions_the_marker_is_not_a_failure():
     assert got["failed"] is None, "the marker only counts as the FIRST line"
 
 
+
+# ---- no internet, and the other ways the API can fail (2026-11-22) --------------------
+# The case that started it: the laptop thought it was online and wasn't. claude retried for
+# 3 minutes, wrote "API Error: Can't reach the API server … (ENOTFOUND)" on stdout, exited
+# rc=1 — and the page said "ההודעה לא נשלחה" + "claude יצא בלי הודעת שגיאה". Both false:
+# the message was in the transcript, and claude had said precisely what was wrong.
+
+OFFLINE = "API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)"
+
+
+def test_failures_are_told_apart():
+    assert serve.classify_failure(OFFLINE) == "offline"
+    assert serve.classify_failure("API Error: 529 {\"type\":\"overloaded_error\"}") == "busy"
+    assert serve.classify_failure("API Error: 429 rate limit reached") == "limit"
+    assert serve.classify_failure("API Error: 500 internal") == "api"
+    assert serve.classify_failure(BG_ERROR) == "other"
+    assert serve.classify_failure("") == "other"
+
+
+def test_claudes_own_error_line_is_found_in_the_stream():
+    assert serve.api_error_text({"type": "result", "is_error": True, "result": OFFLINE}) == OFFLINE
+    assert serve.api_error_text({"type": "assistant", "message": {"content": [
+        {"type": "text", "text": OFFLINE}]}}) == OFFLINE
+    assert serve.api_error_text({"type": "assistant", "message": {"content": [
+        {"type": "text", "text": "API is a word I use in a normal answer"}]}}) == "", \
+        "only claude's error line counts — not an answer that talks about APIs"
+    assert serve.api_error_text({"type": "result", "is_error": True, "result": "max turns"}) == ""
+
+
+def test_an_offline_failure_reaches_the_page_as_offline():
+    with Box() as box:
+        serve.save_failure(SID, "", 1, "", OFFLINE)
+        raw = box.read()
+    got = _js_parse(raw)
+    assert got["failed"] == "rc=1" and got["kind"] == "offline", got
+    assert "ENOTFOUND" in got["text"], "the raw reason stays available, folded away"
+    assert "בלי הודעת שגיאה" not in got["text"], "claude DID say why — never claim it didn't"
+
+
+def test_an_old_failure_file_still_reads():
+    got = _js_parse(serve.SEND_FAILED_MARK + " rc=1\n\nboom")
+    assert got["failed"] == "rc=1" and got["kind"] == "other"
+
+
+def _js(expr, symbols):
+    if not jsbridge.node_available():
+        raise run.SkipTest("node is not installed")
+    return jsbridge.run(symbols, "console.log(JSON.stringify(%s));" % expr)
+
+
+def test_the_page_says_what_happened_and_whether_the_message_is_safe():
+    off = _js("failInfo('offline')", ["failInfo"])
+    assert "אינטרנט" in off["title"] and "שמורה" in off["body"] and off["retry"] is True
+    other = _js("failInfo('other')", ["failInfo"])
+    assert other["retry"] is False, "no API call happened — there's nothing for a retry to answer"
+    assert "ייתכן" in other["body"], "and it must not promise the message was saved"
+
+
+def test_a_refused_send_says_the_message_is_still_in_the_box():
+    for err in ("offline", "server", "HTTP 500"):
+        assert "נשארה בתיבה" in _js("sendErrorText(%s)" % json.dumps(err), ["sendErrorText"]), err
+
+
+def test_the_send_is_refused_before_claude_starts_when_offline():
+    with open(os.path.join(os.path.dirname(serve.__file__), "serve.py"), encoding="utf-8") as fh:
+        src = fh.read()
+    handler = src[src.index('if self.path == "/send":'):]
+    assert handler.index("internet_ok()") < handler.index("threading.Thread(target=handle_send"), \
+        "the check must come BEFORE claude runs — after it, the message is already in the transcript"
+
+
+def test_internet_check_fails_open():
+    saved = {k: os.environ.get(k) for k in ("HTTPS_PROXY", "ANTHROPIC_BASE_URL")}
+    try:
+        os.environ["HTTPS_PROXY"] = "http://proxy.example:3128"
+        assert serve.internet_ok() is True, "behind a proxy we can't judge — never block"
+        del os.environ["HTTPS_PROXY"]
+        os.environ["ANTHROPIC_BASE_URL"] = "not a url"
+        assert serve.internet_ok() is True, "an odd base URL must not block a send"
+        os.environ["ANTHROPIC_BASE_URL"] = "https://no-such-host.invalid"
+        assert serve.internet_ok(timeout=2) is False, "a host that doesn't resolve is offline"
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
 if __name__ == "__main__":
     sys.exit(run.main([sys.argv[0], os.path.basename(__file__)[5:-3]]))
