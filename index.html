@@ -54,10 +54,10 @@
   /* ...and on the left it makes room for the rail (tasks + ⌨️ fixer), so the chat column
      can be wide without its left side sliding under the rail. The header still spans the
      whole width: the rail starts below it. */
-  body { padding-right: var(--side-w, 270px); padding-left: calc(var(--rail-w, 282px) + 34px); }
+  body { padding-right: calc(var(--side-w, 270px) + var(--edge-w, 44px)); padding-left: calc(var(--rail-w, 282px) + 34px); }
   header, footer { margin-left: calc(-1 * (var(--rail-w, 282px) + 34px)); }
   #side {
-    position: fixed; top: 0; right: 0; bottom: 0; width: var(--side-w, 270px); z-index: 30;
+    position: fixed; top: 0; right: var(--edge-w, 44px); bottom: 0; width: var(--side-w, 270px); z-index: 30;
     display: flex; flex-direction: column;
     background: var(--code-bg); border-left: 1px solid var(--border);
   }
@@ -204,16 +204,23 @@
   #empty { color: var(--muted); text-align: center; margin-top: 60px; }
 
   /* ===== 📋 פנקס-תצוגה (render pad) — הדבק טקסט גולמי → תצוגה יפה RTL, ללא AI ===== */
-  /* its two buttons, 📋 פנקס and 🕘 היסטוריה, head the left rail, above ⌨️ תיקון עברית —
-     the spot the tasks had before they moved up to the top bar (2026-11-22). Before that
-     they were tabs on the window's right edge, where the chat list lives now. */
-  #padDock { flex: 0 0 auto; display: flex; gap: 10px; margin-bottom: 6px; }
+  /* its two buttons, 📋 פנקס and 🕘 היסטוריה, are upright tabs in the middle of #edge: a
+     narrow column of its own at the window's right edge, with the chat list just left of
+     it (2026-11-22). They were tabs on the bare right edge at first; laid flat in the left
+     rail they were cramped and hard to find. The column has room for more tools later. */
+  #edge {
+    position: fixed; top: 0; right: 0; bottom: 0; width: var(--edge-w, 44px); z-index: 31;
+    display: flex; flex-direction: column; justify-content: center; align-items: flex-end;
+    background: var(--code-bg); border-left: 1px solid var(--border);
+  }
+  #padDock { display: flex; flex-direction: column; gap: 22px; }
   #padFab, #padHistFab {
-    flex: 1 1 0; text-align: center;
     background: var(--code-bg); color: var(--accent);
-    border: 1px solid var(--accent); border-radius: 10px; padding: 8px 10px;
-    font-size: 13.5px; font-weight: 600; cursor: pointer; user-select: none; white-space: nowrap;
-    box-shadow: 0 6px 22px rgba(0,0,0,.55); transition: background .15s, color .15s;
+    border: 1px solid var(--accent); border-right: none;
+    border-radius: 10px 0 0 10px; padding: 12px 9px;
+    font-size: 13px; font-weight: 600; cursor: pointer; user-select: none;
+    writing-mode: vertical-rl; letter-spacing: 1px;
+    box-shadow: -2px 2px 10px rgba(0,0,0,.4); transition: background .15s, color .15s;
   }
   #padHistFab { color: var(--muted); border-color: var(--border); font-weight: 500; }
   #padFab:hover, #padHistFab:hover, #padHistFab.on {
@@ -661,7 +668,7 @@
   #working.done .pdot { background: var(--new); animation: none; }
   /* floating "jump to latest" button — shown only when scrolled up */
   #toBottom {
-    position: fixed; bottom: 100px; right: calc(var(--side-w, 270px) + 26px);
+    position: fixed; bottom: 100px; right: calc(var(--side-w, 270px) + var(--edge-w, 44px) + 26px);
     display: none; z-index: 40; cursor: pointer; border: 1px solid var(--border);
     width: 40px; height: 40px; border-radius: 50%;
     background: var(--bg); color: var(--fg); font-size: 19px; line-height: 1;
@@ -776,6 +783,14 @@
     </div>
     <div id="tabs"></div>
   </aside>
+  <!-- the narrow column at the window's right edge: 📋 פנקס and 🕘 היסטוריה as upright
+       tabs in its middle, the way they first looked. Room for more tools later. -->
+  <div id="edge">
+    <div id="padDock">
+      <div id="padFab" title="פנקס-תצוגה — הדבק טקסט וקבל תצוגה יפה RTL (ללא AI)">📋 פנקס</div>
+      <div id="padHistFab" title="פנקס מהיסטוריה — 7 הטקסטים האחרונים שהיו בפנקס">🕘 היסטוריה</div>
+    </div>
+  </div>
   <!-- 📝 the tasks panel: drops down under 📝 משימות in the top bar -->
   <div id="notes">
     <div id="notesHead">
@@ -822,11 +837,6 @@
   </div>
   <div id="composeNote" style="display:none"></div>
   <div id="leftRail">
-    <!-- 📋 the render pad's two buttons -->
-    <div id="padDock">
-      <div id="padFab" title="פנקס-תצוגה — הדבק טקסט וקבל תצוגה יפה RTL (ללא AI)">📋 פנקס</div>
-      <div id="padHistFab" title="פנקס מהיסטוריה — 7 הטקסטים האחרונים שהיו בפנקס">🕘 היסטוריה</div>
-    </div>
     <div id="kbfix">
       <div id="kbfixHead">⌨️ תיקון עברית <span id="kbfixToggle">▼</span></div>
       <div id="kbfixBody">
@@ -2775,7 +2785,12 @@
       if (hist.classList.contains('open')) { closeHist(); return; }
       renderHist();
       hist.classList.add('open');
-      placeUnder(hist, histFab);                  // drop down under the button
+      // beside the tabs, centred on the window (it stays on screen in a short window)
+      hist.style.left = 'auto';
+      hist.style.right = (window.innerWidth - histFab.getBoundingClientRect().left + 8) + 'px';
+      hist.style.top = '50%';
+      hist.style.transform = 'translateY(-50%)';
+      hist.style.maxHeight = '80vh';
       histFab.classList.add('on');
     };
     document.addEventListener('click', e => {
