@@ -25,7 +25,9 @@ bg      = it's a background job (`sessionKind: "bg"` in the transcript), i.e. an
   the terminal spawned — not a chat you sat in front of.
 """
 import datetime
+import base64
 import glob
+import hashlib
 import html
 import json
 import os
@@ -47,6 +49,9 @@ HISTORY_SECONDS = 7 * 24 * 3600
 MAX_SESSIONS = 30
 MAX_RESULT_CHARS = 4000
 IMG_MARK = re.compile(r"\[Image[^\]]*\]")
+# Bump whenever render()'s OUTPUT changes. The render cache is keyed on the transcript's
+# size+mtime, so without this a finished session would keep its old-format .md forever.
+RENDER_VERSION = 2
 
 
 def project_label(project_dir):
@@ -194,14 +199,46 @@ def md_text(s):
     return str(s).replace("<", "&lt;")
 
 
-def details(summary_html, body, cls="tool", is_open=False):
+def details(summary_html, body, cls="tool", is_open=False, attrs=""):
     # collapse to ONE physical line (encode newlines) so a blank line inside a
     # diff can't make marked terminate the HTML block early; <pre> + &#10; still
     # renders real line breaks in the browser.
     one = esc(body).replace("\r", "").replace("\n", "&#10;")
     op = " open" if is_open else ""
-    return (f'\n\n<details class="{cls}"{op}><summary>{summary_html}</summary>'
+    return (f'\n\n<details class="{cls}"{attrs}{op}><summary>{summary_html}</summary>'
             f'<pre>{one}</pre></details>\n\n')
+
+
+class ToolRow:
+    """One tool call AND its output as a single collapsible row, the way the terminal
+    shows `Bash(…)` with its `⎿ output` under it. The page used to show two rows per
+    action — the call, then a bare "↳ פלט" row — because the two live on different
+    transcript lines (the output comes back in the NEXT user message). render() keeps the
+    row open-ended and fills it in when a tool_result with the same id arrives.
+
+    No output yet → class "pending": the tool is running now, or the session died
+    mid-call. Only the page knows which (is anything live?), so the ⏳ is drawn there."""
+    __slots__ = ("id", "name", "summ", "body", "cls", "is_open", "result", "error")
+
+    def __init__(self, tid, name, summ, body, cls, is_open):
+        self.id, self.name, self.summ, self.body = tid, name, summ, body
+        self.cls, self.is_open = cls, is_open
+        self.result, self.error = None, False
+
+    def html(self):
+        cls, summ, body = self.cls, self.summ, self.body
+        if self.result is None:
+            cls += " pending"
+        elif self.error:
+            cls += " err"
+            summ += ' <span class="terr" title="הפעולה נכשלה">❌</span>'
+        out = self.result or ""
+        if out.strip():
+            if len(out) > MAX_RESULT_CHARS:
+                out = out[:MAX_RESULT_CHARS] + f"\n… (קוצר — {len(self.result):,} תווים במקור)"
+            body = (body + "\n\n" if body else "") + "↳ פלט:\n" + out
+        return details(summ, body, cls=cls, is_open=self.is_open,
+                       attrs=f' data-tool="{esc(self.name)}"')
 
 
 def kv_body(inp):
@@ -250,6 +287,15 @@ def summarize_tool(name, inp):
         lines = [f"{mark.get(t.get('status',''), '•')} {t.get('content', t.get('activeForm',''))}"
                  for t in (inp.get("todos") or [])]
         return '✓ משימות', "\n".join(lines), False, "tool"
+    # a bare tool name ("Agent", "Grep") says nothing once the rows sit folded in a group;
+    # name what each one works on, like the terminal's `Grep(pattern)` line does
+    if name in ("Agent", "Task"):
+        what = inp.get("description") or inp.get("subagent_type") or ""
+        return f'🤖 סוכן <code>{esc(what)}</code>', kv_body(inp), False, "tool"
+    if name == "Skill":
+        return f'🧩 סקיל <code>{esc(inp.get("skill", ""))}</code>', kv_body(inp), False, "tool"
+    if name in ("Grep", "Glob"):
+        return f'🔍 חיפוש <code>{esc(inp.get("pattern", ""))}</code>', kv_body(inp), False, "tool"
     return f'🔧 {esc(name)}', kv_body(inp), False, "tool"
 
 
@@ -270,35 +316,173 @@ NO_REPLY_HTML = ('<div class="noreply">↳ Claude סיים את התור בלי 
 
 
 def render_assistant(content):
+    """The pieces of one assistant message, in order: markdown for its text, and a
+    ToolRow per tool call (render() fills in the output when its result line arrives)."""
     out = []
     for blk in content:
         if not isinstance(blk, dict):
             continue
         if blk.get("type") == "text" and blk.get("text"):
             t = blk["text"].strip()
-            out.append(NO_REPLY_HTML if t == NO_REPLY_TEXT else md_text(t))
+            if t:
+                out.append(NO_REPLY_HTML if t == NO_REPLY_TEXT else md_text(t))
         elif blk.get("type") == "tool_use":
-            summ, body, is_open, cls = summarize_tool(blk.get("name", ""), blk.get("input", {}) or {})
-            out.append(details(summ, body, cls=cls, is_open=is_open))
-    return "\n\n".join(p for p in out if p)
+            name = blk.get("name", "")
+            summ, body, is_open, cls = summarize_tool(name, blk.get("input", {}) or {})
+            out.append(ToolRow(blk.get("id"), name, summ, body, cls, is_open))
+    return out
+
+
+# The terminal (Claude Code ≥ late 2026) wraps pasted text in these tags and writes them
+# into the transcript as-is. Shown raw they were copied straight back out of the page
+# into new messages (2026-12-01), so they render as a "pasted" box and the tags vanish.
+PASTED = re.compile(r'<pasted_content id="([^"]*)">(.*?)</pasted_content(?: id="\1")?>', re.S)
+PASTED_TAG = re.compile(r"</?pasted_content\b[^>]*>")
+# "[Image #4]" in the text points at the image block the terminal stored for paste #4.
+IMG_REF = re.compile(r"\[Image #(\d+)\]")
+# The terminal also writes a companion line "[Image: source: /tmp/…/4.png]" per paste —
+# not something the user wrote, and it rendered as a stray 🖼️ under the message.
+IMG_SOURCE_ONLY = re.compile(r"^\[Image: source: [^\]]*\]$")
+# How serve.py tells claude about files attached in this page (see /send).
+ATTACHED = re.compile(r"\[קבצים מצורפים — קרא אותם עם הכלי Read: ([^\]]*)\]")
+IMG_EXTS = (".png", ".jpg", ".jpeg", ".gif", ".webp")
+MEDIA_EXT = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif",
+             "image/webp": ".webp"}
+
+
+def img_dir():
+    """Where pictures pulled out of transcripts are written (served as img/<name>).
+    A function, not a constant, so it follows BASE (the tests move BASE to a temp dir)."""
+    return os.path.join(BASE, "img")
+
+
+_img_names = {}   # (len, head, tail) of a picture's base64 -> its img/ name
+
+
+def save_image(media_type, data):
+    """Write one pasted image (base64 in the transcript) to img/<hash>.<ext>, once.
+    Returns the file name, or None when it isn't an image we can show."""
+    ext = MEDIA_EXT.get(media_type)
+    if not ext or not isinstance(data, str) or not data:
+        return None
+    # a live session re-renders on every new line; don't re-hash megabytes of the same
+    # pictures each time — the length and both ends identify a paste well enough to skip it
+    quick = (len(data), data[:96], data[-96:])
+    name = _img_names.get(quick)
+    if name is None:
+        name = hashlib.sha1(data.encode("ascii", "ignore")).hexdigest()[:20] + ext
+        if len(_img_names) > 2000:
+            _img_names.clear()
+        _img_names[quick] = name
+    path = os.path.join(img_dir(), name)
+    if not os.path.exists(path):
+        try:
+            raw = base64.b64decode(data)
+        except Exception:
+            return None
+        os.makedirs(img_dir(), exist_ok=True)
+        write_atomic(path, raw)
+    return name
+
+
+def thumb(src, title=""):
+    """A clickable thumbnail (opens full size in a new tab). Our own trusted html."""
+    s = esc(src)
+    return (f'<a class="uimg" href="{s}" target="_blank" rel="noopener" title="{esc(title)}">'
+            f'<img src="{s}" alt="🖼️ {esc(title)}" loading="lazy"></a>')
+
+
+def _attached_html(m):
+    """The attachment line of a message sent from this page → thumbnails for the images
+    it uploaded, a 📎 name for anything else (or a file outside uploads/)."""
+    up = os.path.join(BASE, "uploads")
+    out = []
+    for p in (x.strip() for x in m.group(1).split(",")):
+        if not p:
+            continue
+        base = os.path.basename(p)
+        if os.path.dirname(p) == up and base.lower().endswith(IMG_EXTS):
+            out.append(thumb("uploads/" + base, base))
+        else:
+            out.append(f'📎 <code>{esc(base)}</code>')
+    return '<span class="uatt">' + " ".join(out) + "</span>"
+
+
+def pasted_block(s):
+    """Pasted text as a quote box, kept verbatim (it's a quote, not markdown). Terminal
+    copies come padded with spaces to the window width and indented by the gutter, so
+    trailing blanks go and the common indent is removed. One physical line, like
+    details(), so a blank line inside can't end marked's html block early."""
+    lines = [ln.rstrip() for ln in s.replace("\r", "").split("\n")]
+    while lines and not lines[0]:
+        lines.pop(0)
+    while lines and not lines[-1]:
+        lines.pop()
+    ind = min((len(ln) - len(ln.lstrip(" ")) for ln in lines if ln), default=0)
+    body = re.sub(r"\n{3,}", "\n\n", "\n".join(ln[ind:] for ln in lines))
+    one = esc(body).replace("\n", "&#10;")
+    return ('\n\n<div class="pasted"><div class="pasted-h">📋 הודבק</div>'
+            f'<div class="pasted-b" dir="auto">{one}</div></div>\n\n')
+
+
+def render_user_text(text, pasted_imgs, extra_imgs=()):
+    """A user message → markdown plus our own html: pasted blocks as a quote box,
+    [Image #N] as the picture itself (pasted_imgs: {N: img name}), the page's attachment
+    line as thumbnails. extra_imgs: images the message carries that its text never
+    points at — shown after it rather than lost."""
+    def prose(s):
+        s = md_text(s)
+        s = IMG_REF.sub(lambda m: (thumb("img/" + pasted_imgs[int(m.group(1))])
+                                   if int(m.group(1)) in pasted_imgs else m.group(0)), s)
+        s = ATTACHED.sub(_attached_html, s)
+        return IMG_MARK.sub("🖼️", s)      # an image whose data the transcript doesn't hold
+    pieces, pos = [], 0
+    for m in PASTED.finditer(text):
+        pieces.append(prose(text[pos:m.start()]))
+        pieces.append(pasted_block(m.group(2)))
+        pos = m.end()
+    pieces.append(prose(text[pos:]))
+    if extra_imgs:
+        pieces.append('\n\n<span class="uatt">' +
+                      " ".join(thumb("img/" + n) for n in extra_imgs) + "</span>")
+    return "".join(pieces).strip()
+
+
+def plain_text(t):
+    """A message as one plain line for the chat list (title / snippet): pasted text kept
+    but its tags gone, no attachment line, no image markers."""
+    t = PASTED_TAG.sub(" ", ATTACHED.sub("", t))
+    return " ".join(IMG_MARK.sub("", t).split())
+
+
+def _system_text(t):
+    """User-role text Claude Code itself wrote: slash-command echoes, reminders and task
+    notices start with a tag; the image-source companion line. A message that merely
+    STARTS with a paste is the user's own words — it used to vanish from the page."""
+    return ((t.startswith("<") and not t.startswith("<pasted_content"))
+            or bool(IMG_SOURCE_ONLY.match(t)))
 
 
 def split_user(content):
-    """Return (real_text, [result_bodies]) for a user message."""
+    """Return (real_text, [(tool_use_id, output, is_error)], [(media_type, b64)])."""
     if isinstance(content, str):
         t = content.strip()
-        return ("" if t.startswith("<") else t), []
-    texts, results = [], []
+        return ("" if _system_text(t) else t), [], []
+    texts, results, images = [], [], []
     for blk in content:
         if not isinstance(blk, dict):
             continue
         if blk.get("type") == "text" and blk.get("text"):
             t = blk["text"].strip()
-            if t and not t.startswith("<"):
+            if t and not _system_text(t):
                 texts.append(t)
         elif blk.get("type") == "tool_result":
-            results.append(result_text(blk))
-    return "\n\n".join(texts), results
+            results.append((blk.get("tool_use_id"), result_text(blk), bool(blk.get("is_error"))))
+        elif blk.get("type") == "image":
+            src = blk.get("source") or {}
+            if src.get("type") == "base64":
+                images.append((src.get("media_type"), src.get("data")))
+    return "\n\n".join(texts), results, images
 
 
 def ts_epoch(iso):
@@ -319,6 +503,8 @@ def render(path):
     `origin` ("web"/"terminal"/"mixed", from each message's entrypoint) and `bg` (is this
     a background job) — see the module docstring for why those don't come from the file."""
     parts, last_user, first_user = [], "", ""
+    rows = {}          # tool_use id -> its ToolRow, so the output can join the call
+    imgs = set()       # img/ files this session's pictures were written to
     tok_total, tok_out = 0, 0
     last_ts, seen_web, seen_term, is_bg = 0, False, False, False
     speaker = None  # 'user' | 'assistant'
@@ -369,31 +555,52 @@ def render(path):
                 if speaker != "assistant":
                     parts.append(header("assistant"))
                     speaker = "assistant"
-                parts.append(seg)
+                for piece in seg:
+                    if isinstance(piece, ToolRow) and piece.id:
+                        rows[piece.id] = piece
+                parts.extend(seg)
             else:
-                text, results = split_user(content)
-                if text:
-                    clean = IMG_MARK.sub("🖼️", md_text(text))
+                text, results, images = split_user(content)
+                # the terminal numbers each paste ([Image #4]) and lists the numbers of
+                # the images this message carries, in order, in imagePasteIds
+                ids = event.get("imagePasteIds") or []
+                by_num, extra = {}, []
+                for i, (mt, data) in enumerate(images):
+                    name = save_image(mt, data)
+                    if not name:
+                        continue
+                    imgs.add(name)
+                    num = ids[i] if i < len(ids) else None
+                    if isinstance(num, int) and f"[Image #{num}]" in text:
+                        by_num[num] = name
+                    else:
+                        extra.append(name)
+                if text or extra:
                     if speaker != "user":
                         parts.append(header("user"))
                         speaker = "user"
-                    parts.append(clean)
-                    last_user = text
-                    if not first_user:
-                        first_user = text
-                # tool outputs attach under the current (assistant) block, no new header
-                for r in results:
-                    if r.strip():
+                    parts.append(render_user_text(text, by_num, extra))
+                    if text:
+                        last_user = text
+                        if not first_user:
+                            first_user = text
+                # a tool's output goes INTO the row of the call that asked for it; one
+                # whose call we never saw (a cut transcript) still shows on its own
+                for tid, r, err in results:
+                    row = rows.get(tid)
+                    if row is not None and row.result is None:
+                        row.result, row.error = r, err
+                    elif r.strip():
                         parts.append(details("↳ פלט", r[:MAX_RESULT_CHARS], cls="tool result"))
 
+    parts = [p.html() if isinstance(p, ToolRow) else p for p in parts]
     md = "\n\n".join(parts) if parts else "*ממתין לתשובה הראשונה…*"
     turns = sum(1 for p in parts if p.startswith('<h3 data-role='))
-    clean = IMG_MARK.sub("", last_user)
-    snippet = " ".join(clean.split())[:40] or "(תמונה)"
-    ftitle = " ".join(IMG_MARK.sub("", first_user).split())[:38] or "(תמונה)"
+    snippet = plain_text(last_user)[:40] or "(תמונה)"
+    ftitle = plain_text(first_user)[:38] or "(תמונה)"
     # unknown entrypoint (old transcripts) -> "terminal": not ours until proven otherwise.
     origin = ("mixed" if seen_web and seen_term else "web" if seen_web else "terminal")
-    return md, turns, snippet, tok_total, tok_out, ftitle, last_ts, origin, is_bg
+    return md, turns, snippet, tok_total, tok_out, ftitle, last_ts, origin, is_bg, sorted(imgs)
 
 
 def load_cache():
@@ -412,8 +619,12 @@ def write_atomic(path, text):
     d = os.path.dirname(path) or "."
     fd, tmp = tempfile.mkstemp(dir=d, prefix=".wtmp-")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(text)
+        if isinstance(text, bytes):                  # an image pulled out of a transcript
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(text)
+        else:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(text)
         os.replace(tmp, path)
     except Exception:
         try:
@@ -490,15 +701,18 @@ def _run():
         keep.add(mdname)
 
         c = cache.get(sid)
-        # "last" in c doubles as the cache version: an entry written before this field
-        # existed re-renders once instead of publishing a session with no real timestamp.
-        if c and c.get("sig") == sig and os.path.exists(mdpath) and "last" in c:
+        # "last" in c: an entry written before that field existed re-renders once instead
+        # of publishing a session with no real timestamp. "v": the render format changed
+        # since (RENDER_VERSION). The pictures it points at must still be on disk.
+        if (c and c.get("sig") == sig and os.path.exists(mdpath) and "last" in c
+                and c.get("v") == RENDER_VERSION
+                and all(os.path.exists(os.path.join(img_dir(), n)) for n in c.get("imgs", []))):
             snippet, turns = c["snippet"], c["turns"]
             tokens, out, title = c["tokens"], c.get("out", 0), c["title"]
-            last, origin, bg = c["last"], c["origin"], c["bg"]
+            last, origin, bg, imgs = c["last"], c["origin"], c["bg"], c.get("imgs", [])
         else:
             try:
-                md, turns, snippet, tokens, out, title, last, origin, bg = render(path)
+                md, turns, snippet, tokens, out, title, last, origin, bg, imgs = render(path)
             except Exception:
                 continue
             write_atomic(mdpath, md)
@@ -526,7 +740,8 @@ def _run():
 
         new_cache[sid] = {"sig": sig, "mtime": mt, "snippet": snippet, "turns": turns,
                           "tokens": tokens, "out": out, "title": title,
-                          "last": last, "origin": origin, "bg": bg}
+                          "last": last, "origin": origin, "bg": bg,
+                          "v": RENDER_VERSION, "imgs": imgs}
         seen_ids.add(sid)
         sessions.append({
             "id": sid, "short": sid[:8],
@@ -574,6 +789,29 @@ def _run():
                 os.remove(f)
             except OSError:
                 pass
+    prune_images({n for c in new_cache.values() for n in c.get("imgs", [])}, now)
+
+
+IMG_GRACE_SECONDS = 24 * 3600
+
+
+def prune_images(wanted, now):
+    """Drop pictures no listed session points at any more (it left the 7-day window or
+    was hidden). A day's grace, so a session that blinks out of the index for a moment
+    doesn't cost a rewrite; one that comes back later just writes its pictures again."""
+    try:
+        names = os.listdir(img_dir())
+    except OSError:
+        return
+    for n in names:
+        if n in wanted or n.startswith("."):
+            continue
+        p = os.path.join(img_dir(), n)
+        try:
+            if now - os.path.getmtime(p) > IMG_GRACE_SECONDS:
+                os.remove(p)
+        except OSError:
+            pass
 
 
 if __name__ == "__main__":

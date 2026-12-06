@@ -19,6 +19,10 @@ its naming convention. `tests/run.py` is the fallback that always works.
 | --- | --- |
 | `test_box_tables.py` | `boxToMd()` — box-drawing tables → real markdown tables, and the much longer list of things it must **not** rewrite |
 | `test_rich_copy.py` | `tableToMd()` — copying a rendered table without losing the table |
+| `test_copy_answer.py` | `answerStart()` — a reply's 📋 copies the answer after the last tool call, not the calls, their output or the progress lines (Shift+click copies everything) |
+| `test_links.py` | `linkOpensNewTab()` — a link to another page opens in a new tab; a #anchor here only scrolls; mailto:/javascript: are left alone |
+| `test_sites_panel.py` | `sitesHtml()` — the 🌐 אתרים panel: only http(s) addresses become links, every text escaped, local sites probed, web ones not |
+| `test_tab_state.py` | Each browser tab is its own place: `pickStartChat()` (this tab's chat beats the one picked last anywhere), `docTitle()` (the tab names its own chat), `serialOnce()` (ticks never overlap), `msgHiddenLines()` (a long message folds from 30 lines) |
 | `test_uploads_sweep.py` | `sweep_uploads()` — the only code here that deletes user files |
 | `test_html_injection.py` | The "one literal `<tag>` swallows the page" bug, turn-boundary detection, and the atomic-write race |
 | `test_extract_index.py` | The session index: real-activity time vs. the file's mtime, `origin`, the `bg` flag, and liveness that ignores the daemon's plumbing |
@@ -30,10 +34,24 @@ its naming convention. `tests/run.py` is the fallback that always works.
 | `test_send_failure.py` | The send-failure path: `save_failure()` + `parseInterrupted()` + the stderr capture in `run_claude()` itself (a turn that dies must say why), telling failures apart (offline / busy / limit), the internet check before a send, and the plain-Hebrew messages |
 | `test_kbfix.py` | ⌨️ תיקון עברית: `convertKbLayout()` converts only words with a Latin letter (already-Hebrew punctuation stays), and both boxes pick their direction per line |
 | `test_pad_view.py` | The render pad's reading layout: the full-bleed table, breakable inline code, the per-block horizontal scroller, zoom and splitter clamping, the 📝 note card's column and 5-line ceiling, the 🕘 history list and each text keeping its own notes — mostly static CSS assertions, because the failure mode is a well-meaning one-line edit |
+| `test_attachments.py` | A chat's waiting attachments stay with that chat: a terminal chat shows none and refuses a dropped file, a new chat starts empty, coming back finds them, a page reload keeps them, an upload lands in the chat it started in — the bug that came back on 2026-12-01 |
+| `test_tool_group.py` | Folding a reply's work under one row: which rows fold together, the progress line that folds in with them, what stays out (the answer, a real paragraph, a plan), and the fold's summary |
+| `test_extract_render.py` | One row per action (a call and its output joined by id; failed / no output yet / output without a call), pasted text as a quote box with no raw tags, a message that starts with a paste still shown, terminal pictures and page attachments as real images, and the cache re-rendering when the format changes |
 
 Each test file opens with the bug it exists to prevent. Read that header before
 changing the code it covers — most of these guard against a specific failure that
 already happened once in production.
+
+## Before every commit
+
+`.githooks/pre-commit` runs the whole suite and stops a commit that fails it. Git
+doesn't version hooks by itself, so each clone turns it on once:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+`git commit --no-verify` skips it once, on purpose.
 
 ## Testing the browser code from Python
 

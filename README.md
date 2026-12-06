@@ -35,8 +35,29 @@ Everything runs locally. Your conversations never leave your machine.
     (no internet / server busy / usage limit), whether the message is safe, and offers
     "🔄 נסה שוב"; the raw error is folded underneath.
   - **Close (✕)** a chat → moves it to history.
-- **Readable tool blocks** — Edit/Write/Bash/Read and plans/questions render
-  collapsible & readable (no escaped-`\n` garbage).
+- **Readable tool blocks** — each tool call is ONE collapsible row with its output inside
+  (like the terminal's `Bash(…) ⎿ output`), ❌ when it failed, ⏳ while it runs. All the
+  calls of a reply fold under a single row — "🧰 12 פעולות · 📖 4 · 💻 6" — with the short
+  progress lines between them; the answer, plans and questions stay in view. An open fold
+  stays open while the reply keeps writing.
+- **Pictures and pastes** — screenshots pasted in a terminal chat show as the pictures
+  themselves (written out of the transcript to `img/`), files attached here as thumbnails,
+  and the terminal's pasted text as a "📋 הודבק" quote box instead of raw tags.
+- **Attachments stay with their chat** — saved per chat like the text draft, so switching
+  chats or reloading the page never moves or drops them.
+- **Each browser tab is its own place** — a tab keeps its chat and, per chat, where you
+  scrolled to, through a refresh and the page's self-reload (sessionStorage); a new tab
+  opens on the chat you picked last. Switching chats renders at once. The tab's title and
+  icon say the name and state of the chat it shows. Two tabs on one chat keep the draft and
+  files in step, so a text sent from one doesn't linger in the other.
+- **Long messages fold** — a message of yours over 30 lines shows its first and last 10
+  lines with "⋯ עוד כ-N שורות" between; opened, "▲ קפל" sits at its top and bottom.
+- **📋 Copy the answer** — a reply's copy button takes the answer only (what Claude wrote
+  after its last tool call), like Claude.ai / ChatGPT; Shift+click copies everything, tool rows
+  included. Tables paste as tables.
+- **🌐 My sites** — a button beside 📝 משימות opens your own sites, grouped, each opening in a
+  new tab; a site on this Mac shows green when it answers, gray when it's off. The list is
+  `sites.json` (read on every open, so an edit shows without a reload; kept out of git).
 - **Footer** — per-session token counter + real Claude Max usage % (via Chrome cookie).
 - **Runs forever** — a `launchd` agent keeps it alive across logout/restart.
 

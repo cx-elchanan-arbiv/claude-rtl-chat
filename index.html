@@ -132,6 +132,21 @@
   }
   #content .turn.user h3 { color: var(--user); }
   #content .turn.user a { color: #f9c9ec; }
+  /* a long message of yours: its start and its end, the middle behind a bar (foldMessage) */
+  #content .turn.user .msgFull { display: none; }
+  #content .turn.user.msgOpen .msgFull { display: block; }
+  #content .turn.user.msgOpen .msgShort { display: none; }
+  #content .turn.user .msgHead, #content .turn.user .msgTail { overflow: hidden; }
+  #content .turn.user .msgHead {
+    -webkit-mask-image: linear-gradient(#000 75%, transparent); mask-image: linear-gradient(#000 75%, transparent); }
+  #content .turn.user .msgTail {   /* bottom-aligned, so the clip keeps the LAST lines */
+    display: flex; flex-direction: column; justify-content: flex-end;
+    -webkit-mask-image: linear-gradient(transparent, #000 25%); mask-image: linear-gradient(transparent, #000 25%); }
+  #content .turn.user .msgMore, #content .turn.user .msgLess {
+    display: block; width: 100%; margin: 6px 0; padding: 5px 10px; cursor: pointer;
+    background: rgba(245,194,231,.10); color: var(--user); border: 1px dashed rgba(245,194,231,.45);
+    border-radius: 8px; font: inherit; font-size: 13.5px; text-align: center; }
+  #content .turn.user .msgMore:hover, #content .turn.user .msgLess:hover { background: rgba(245,194,231,.2); }
   #content .turn.assistant { padding-inline: 0; }   /* Claude: clean, no box/line — just spacing */
   /* per-reply "copy all" button, shown at the bottom of each Claude turn */
   #content .turn.assistant .copyall {
@@ -174,6 +189,50 @@
     max-height: none; font-size: 14px; line-height: 1.6;
     font-family: -apple-system, "SF Hebrew", "Arial Hebrew", system-ui, sans-serif;
   }
+  /* one tool call + its output in one row (extract.py ToolRow). No output yet: ⏳ while
+     the chat is live (markLive), else it's a call the session never finished */
+  #content details.tool.pending > summary::after { content: ' · ללא פלט'; color: var(--muted); opacity: .75; }
+  #content.live .turn.tail details.tool.pending > summary::after { content: ' ⏳'; opacity: 1; }
+  #content details.tool.err { border-color: rgba(243,139,168,.45); }
+  #content details.tool .terr { margin-inline-start: 4px; }
+  /* all the work of a reply under one fold (groupToolRuns) */
+  #content details.toolgroup {
+    margin: 10px 0; border: 1px solid var(--border); border-radius: 10px;
+    background: rgba(137,180,250,.04); direction: rtl;
+  }
+  #content details.toolgroup > summary {
+    cursor: pointer; padding: 7px 12px; color: var(--muted); font-size: 13px;
+    list-style: none; user-select: none;
+  }
+  #content details.toolgroup > summary::-webkit-details-marker { display: none; }
+  #content details.toolgroup > summary::before { content: '▸ '; }
+  #content details.toolgroup[open] > summary::before { content: '▾ '; }
+  #content details.toolgroup[open] > summary { border-bottom: 1px solid var(--border); margin-bottom: 4px; }
+  #content details.toolgroup > :not(summary) { margin-inline: 10px; }
+  #content details.toolgroup > details.tool { margin-block: 6px; }
+  #content details.toolgroup > details.tool:last-child { margin-bottom: 10px; }
+  #content details.toolgroup > p { color: var(--muted); font-size: 13.5px; margin-block: 6px; }
+  #content details.toolgroup .tg-now { display: none; color: var(--accent); }
+  #content.live .turn.tail details.toolgroup.running .tg-now { display: inline; }
+  /* text you pasted (the terminal's <pasted_content>), kept verbatim in a quote box */
+  #content .pasted {
+    margin: 8px 0; border: 1px solid var(--border); border-inline-start: 3px solid var(--muted);
+    border-radius: 8px; background: rgba(0,0,0,.14);
+  }
+  #content .pasted-h { font-size: 12px; color: var(--muted); padding: 4px 10px 0; }
+  #content .pasted-b {
+    white-space: pre-wrap; unicode-bidi: plaintext; padding: 4px 12px 8px;
+    max-height: 340px; overflow: auto; font-size: 14px; line-height: 1.6;
+  }
+  /* pictures in your messages: pasted in the terminal (img/) or attached here (uploads/) */
+  #content a.uimg { display: inline-block; vertical-align: middle; margin: 4px 2px; }
+  #content a.uimg img {
+    max-height: 150px; max-width: 260px; border-radius: 8px;
+    border: 1px solid var(--border); display: block; background: var(--code-bg);
+  }
+  #content a.uimg:hover img { border-color: var(--accent); }
+  #content .uatt { display: block; margin-top: 4px; }
+  #composeNote .noattach { margin-top: 6px; color: var(--user); }
   #content a { color: var(--accent); }
   /* see the note on #padView code — inline-block here overflowed chat tables the
      same way, because a cell's overflow-wrap can't break into an inline-block */
@@ -522,6 +581,45 @@
     box-shadow: 0 10px 40px rgba(0,0,0,.6); direction: rtl;
   }
   #notes.open { display: block; }
+  /* 🌐 my sites: a button beside 📝 משימות and a panel listing what's in sites.json.
+     #barTools holds the two buttons so a crowded bar wraps them together, not apart. */
+  #barTools { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
+  #sitesFab {
+    cursor: pointer; user-select: none; white-space: nowrap;
+    border: 1px solid var(--accent); border-radius: 7px; padding: 3px 11px;
+    color: var(--accent); background: var(--bg); font-size: 13px; font-weight: 600;
+  }
+  #sitesFab:hover, #sitesFab.on { background: var(--accent); color: var(--bg); }
+  #sites {
+    position: fixed; top: 60px; left: 300px; z-index: 62; display: none;
+    width: min(360px, calc(100vw - 40px)); max-height: 75vh; overflow-y: auto;
+    background: #1f2433; border: 2px solid var(--accent); border-radius: 12px;
+    box-shadow: 0 10px 40px rgba(0,0,0,.6); direction: rtl;
+  }
+  #sites.open { display: block; }
+  #sitesHead {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    cursor: pointer; padding: 9px 12px; background: rgba(137,180,250,.12);
+    color: var(--accent); font-weight: 700; font-size: 13.5px; user-select: none;
+  }
+  #sitesBody { padding: 4px 10px 12px; }
+  .siteGroup { color: var(--muted); font-size: 12px; font-weight: 700; margin: 10px 4px 5px; }
+  a.siteRow {
+    display: flex; align-items: flex-start; gap: 9px; padding: 6px 9px; margin-bottom: 4px;
+    background: var(--code-bg); border: 1px solid var(--border); border-radius: 9px;
+    color: var(--fg); text-decoration: none;
+  }
+  a.siteRow:hover { border-color: var(--accent); }
+  .siteDot { flex: 0 0 auto; width: 9px; height: 9px; border-radius: 50%; margin-top: 6px;
+    border: 1px solid #6c7086; background: transparent; }
+  .siteDot.up { background: #a6e3a1; border-color: #a6e3a1; }
+  .siteDot.down { background: #585b70; border-color: #585b70; }
+  .siteWeb { flex: 0 0 auto; font-size: 12px; margin-top: 2px; }
+  .siteTxt { min-width: 0; }
+  .siteName { display: block; font-weight: 600; font-size: 14px; }
+  .siteDesc { display: block; color: var(--muted); font-size: 12.5px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #sitesFoot { color: var(--muted); font-size: 11.5px; padding: 6px 4px 0; }
   #notesHead {
     display: flex; justify-content: space-between; align-items: center; gap: 8px;
     cursor: pointer; padding: 9px 12px; background: rgba(249,226,175,.12);
@@ -749,7 +847,8 @@
         <option value="haiku">🧠 Haiku</option>
         <option value="fable">🧠 Fable</option>
       </select>
-      <span id="notesFab" title="המשימות להיום — לחץ כדי לפתוח">📝 משימות</span>
+      <span id="barTools"><span id="notesFab" title="המשימות להיום — לחץ כדי לפתוח">📝 משימות</span>
+      <span id="sitesFab" title="האתרים שלי — האתרים שבנית לעצמך. לחץ כדי לפתוח">🌐 אתרים</span></span>
     </div>
   </header>
   <aside id="side">
@@ -809,6 +908,11 @@
         <div id="notesDone" class="hidden"></div>
       </div>
     </div>
+  </div>
+  <!-- 🌐 my sites: drops down under 🌐 האתרים שלי; the list itself is sites.json -->
+  <div id="sites">
+    <div id="sitesHead"><span>🌐 האתרים שלי</span><span title="סגור">✕</span></div>
+    <div id="sitesBody"></div>
   </div>
   <div id="wrap"><div id="content"><p id="empty">ממתין לסשנים…</p></div></div>
   <button id="toBottom" title="גלול להודעה האחרונה">↓</button>
@@ -943,8 +1047,44 @@
   const elAttach = document.getElementById('attachBtn');
   const elFile = document.getElementById('fileInput');
   const elChips = document.getElementById('chips');
-  let pendingFiles = [];   // [{path, name}] attachments for the CURRENT tab's next message
-  let filesByTab = {};     // id -> that tab's pending attachments (kept per-tab, like the text draft)
+  // ---- attachments, per chat (2026-12-01) ------------------------------------------
+  // Each chat keeps its own waiting attachments in localStorage, next to its text draft
+  // (rtl-files-<id> beside rtl-draft-<id>). They used to live only in page memory, and
+  // were switched only when you moved to a chat you can write in. So:
+  //   - on a terminal (read-only) chat the box was hidden but the chips of the chat you
+  //     came from stayed on screen, and a picture dropped there joined THAT chat;
+  //   - a page reload kept every chat's text and silently dropped every chat's pictures.
+  // makeAttachments() holds the rules without the DOM, so tests/test_attachments.py walks
+  // the exact sequence that lost them.
+  function makeAttachments(storage) {
+    const key = (id) => 'rtl-files-' + id;
+    let chat = null;   // the chat whose compose box is on screen; null on a read-only chat
+    function get(id) {
+      if (!id) return [];
+      try {
+        const v = JSON.parse(storage.getItem(key(id)) || '[]');
+        return Array.isArray(v) ? v : [];
+      } catch (e) { return []; }
+    }
+    function set(id, list) {
+      if (!id) return;
+      if (list && list.length) storage.setItem(key(id), JSON.stringify(list));
+      else storage.removeItem(key(id));
+    }
+    return {
+      // call on EVERY chat change, read-only chats included: the chips follow the chat on
+      // screen, never the last one you could write in
+      show(sel) { chat = sel && sel.owned ? sel.id : null; return chat; },
+      chat() { return chat; },
+      visible() { return get(chat); },          // what the chips show: [] on a read-only chat
+      get, set,
+      // an upload lands later than it starts — it belongs to the chat it STARTED in
+      add(id, f) { if (!id) return false; set(id, get(id).concat([f])); return true; },
+      remove(id, i) { const l = get(id); l.splice(i, 1); set(id, l); },
+    };
+  }
+  const attachments = makeAttachments(localStorage);
+  let uploadsInFlight = 0;   // a reload mid-upload would lose that file — pageBusy() waits
   const elWorking = document.getElementById('working');
   const elToBottom = document.getElementById('toBottom');
   const elWorkState = document.getElementById('workState');
@@ -1165,31 +1305,51 @@
   };
 
   function renderChips() {
-    elChips.innerHTML = pendingFiles.map((f, i) =>
-      '<span class="chip">' + (f.thumb ? '<img src="' + f.thumb + '">' : '📎') +
+    const files = attachments.visible();
+    elChips.innerHTML = files.map((f, i) =>
+      '<span class="chip">' + (f.thumb ? '<img src="' + esc(f.thumb) + '">' : '📎') +
       ' ' + esc(f.name) + ' <b data-i="' + i + '">✕</b></span>').join('');
     elChips.querySelectorAll('b').forEach(b => b.onclick = () => {
-      pendingFiles.splice(+b.dataset.i, 1); renderChips();
+      attachments.remove(attachments.chat(), +b.dataset.i); renderChips();
     });
     updateSendState();
   }
   // "שלח" is clickable only when there's something to send (text or attachment)
   function updateSendState() {
-    elSend.disabled = !((elMsg.value.trim() || pendingFiles.length) && selectedId);
+    elSend.disabled = !((elMsg.value.trim() || attachments.visible().length) && selectedId);
+  }
+  // a file dropped or pasted while a terminal chat is on screen has no box to go to —
+  // say so, instead of quietly attaching it to some other chat
+  function noAttachHere() {
+    if (elNote.querySelector('.noattach')) return;
+    const s = document.createElement('div');
+    s.className = 'noattach';
+    s.textContent = '📎 בשיחת טרמינל אין תיבת כתיבה, אז הקובץ לא צורף. אמץ את השיחה, או עבור לשיחת דפדפן וגרור אותו לשם.';
+    elNote.appendChild(s);
+    setTimeout(() => s.remove(), 6000);
   }
   async function uploadFile(file) {
-    const data = await new Promise(res => {
-      const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(file);
-    });
-    const thumb = (file.type || '').startsWith('image/') ? data : null;  // preview for images
+    const target = attachments.chat();   // the chat it was added in, even if you move on mid-upload
+    if (!target) { noAttachHere(); return; }
+    uploadsInFlight++;
     try {
+      const data = await new Promise(res => {
+        const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(file);
+      });
       const res = await fetch('/upload', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: file.name || 'pasted', data })
       });
       const j = await res.json();
-      if (j.path) { pendingFiles.push({ path: j.path, name: j.name || file.name || 'קובץ', thumb }); renderChips(); }
-    } catch (e) { /* ignore */ }
+      if (j.path) {
+        // the preview is the uploaded file itself (the server serves uploads/), not a
+        // data: URL — a few screenshots as data: would overflow localStorage
+        const thumb = (file.type || '').startsWith('image/')
+          ? 'uploads/' + encodeURIComponent(j.path.split('/').pop()) : null;
+        attachments.add(target, { path: j.path, name: j.name || file.name || 'קובץ', thumb });
+        if (attachments.chat() === target) renderChips();
+      }
+    } catch (e) { /* ignore */ } finally { uploadsInFlight--; }
   }
   elAttach.onclick = () => elFile.click();
   elFile.onchange = () => { for (const f of elFile.files) uploadFile(f); elFile.value = ''; };
@@ -1248,8 +1408,22 @@
   // Prefer an explicit ?id= from the URL (e.g. a chat opened by another local app
   // like SubsTranslator) so it lands on that exact owned session — not the last one.
   const _urlId = new URLSearchParams(location.search).get('id');
-  let selectedId = _urlId || localStorage.getItem('rtl-selected') || null;
-  if (_urlId) localStorage.setItem('rtl-selected', _urlId);
+  // Which chat this browser TAB shows (2026-12-06). sessionStorage belongs to one tab and
+  // survives a refresh and the page's own self-reload; localStorage is shared by every tab,
+  // so it only seeds a NEW tab ("open where I last was"). Before, a reload took the chat
+  // last picked in ANY tab: two tabs on two chats both came back on the same one.
+  function rememberSelected(id) {
+    try {
+      if (id) { sessionStorage.setItem('rtl-selected', id); localStorage.setItem('rtl-selected', id); }
+      else { sessionStorage.removeItem('rtl-selected'); localStorage.removeItem('rtl-selected'); }
+    } catch (e) { /* storage full / blocked: the selection just won't outlive the page */ }
+  }
+  // which chat a page load opens: an explicit ?id=, else this tab's own, else the one picked
+  // last in any tab. Pure, tests/test_tab_state.py.
+  function pickStartChat(urlId, thisTab, anyTab) { return urlId || thisTab || anyTab || null; }
+  let selectedId = pickStartChat(_urlId, sessionStorage.getItem('rtl-selected'),
+                                 localStorage.getItem('rtl-selected'));
+  if (selectedId) rememberSelected(selectedId);
   // THREE independent view controls, combinable in any mix — that's the point of keeping
   // them separate rather than one "all/web/terminal/history" list:
   //   viewMode  by source: 'both' | 'web' (opened here) | 'terminal' (mirrored)
@@ -1278,7 +1452,16 @@
   try { tabOrder = JSON.parse(localStorage.getItem('rtl-taborder') || '[]') || []; } catch (e) {}
   let prevStatusIds = new Set();   // ids that were running last tick (to detect a finish)
   let doneFlash = {};              // id -> ms-expiry for the "✓ הסתיים" flash
-  let scrollPos = {};              // id -> last scrollTop, so switching tabs restores your place
+  // id -> last scrollTop, so coming back to a chat puts you where you were. Per browser tab,
+  // and since 2026-12-06 kept in sessionStorage, so a refresh or the page's self-reload no
+  // longer drops every chat back to its bottom.
+  let scrollPos = {};
+  try { scrollPos = JSON.parse(sessionStorage.getItem('rtl-scroll') || '{}') || {}; } catch (e) {}
+  let scrollSaveT = null;
+  function saveScrollPos() {
+    try { sessionStorage.setItem('rtl-scroll', JSON.stringify(scrollPos)); } catch (e) {}
+  }
+  window.addEventListener('pagehide', saveScrollPos);
   let doneTabs = {};               // id -> true: a run finished on this tab, not yet viewed (green ✓)
   let lastMd = null;          // currently rendered markdown (change detection)
   let lastSelected = null;
@@ -1291,7 +1474,12 @@
     elToBottom.classList.toggle('show', !atBottom && !!selectedId);
   }
   elWrap.addEventListener('scroll', () => {
-    if (selectedId) scrollPos[selectedId] = elWrap.scrollTop;
+    // only while the chat on screen IS the selected one: in the moment between a click and
+    // its render, the old chat's scroll must not be saved as the new one's place
+    if (selectedId && renderedFor === selectedId) {
+      scrollPos[selectedId] = elWrap.scrollTop;
+      clearTimeout(scrollSaveT); scrollSaveT = setTimeout(saveScrollPos, 400);
+    }
     updateToBottom();
   });
   elToBottom.onclick = () => { elWrap.scrollTop = elWrap.scrollHeight; updateToBottom(); };
@@ -1360,7 +1548,7 @@
     const pick = pickAfterFilter(all, selectedId);
     if (pick !== selectedId) {
       selectedId = pick;
-      localStorage.setItem('rtl-selected', selectedId);
+      rememberSelected(selectedId);
       lastMd = null; lastSelected = null;      // force a re-render of the new chat
     }
     tick();
@@ -1391,7 +1579,7 @@
       }
       if (j.status === 'adopted' || j.status === 'already-owned') {
         selectedId = id; pendingId = id;
-        localStorage.setItem('rtl-selected', id);
+        rememberSelected(id);
         lastMd = null; lastSelected = null;
         tick();
       }
@@ -1413,7 +1601,7 @@
       if (d.id) {
         selectedId = d.id;
         pendingId = d.id;     // keep it selected even before it lands in sessions.json
-        localStorage.setItem('rtl-selected', selectedId);
+        rememberSelected(selectedId);
         localStorage.setItem('rtl-name-' + d.id, 'שיחה חדשה');
         lastMd = null; lastSelected = null;
         elMsg.focus();
@@ -1432,14 +1620,28 @@
   let lastDraftChat = null;
   function loadDraft(id) {
     if (id === lastDraftChat) return;       // only when the chat actually changes — never clobber typing
-    if (lastDraftChat) filesByTab[lastDraftChat] = pendingFiles;   // stash the outgoing tab's attachments
     lastDraftChat = id;
     elMsg.value = localStorage.getItem(draftKey(id)) || '';
     elMsg.style.height = 'auto';
     elMsg.style.height = Math.min(elMsg.scrollHeight, 220) + 'px';
-    pendingFiles = filesByTab[id] || [];    // restore THIS tab's attachments (none → empty)
-    renderChips();
+    renderChips();                          // THIS chat's attachments (setCompose already pointed them here)
   }
+
+  // Two browser tabs on the same chat share its draft and its files (both in localStorage).
+  // Keep the tab you're NOT typing in up to date: before, after sending from one tab the
+  // other still held the text, one Enter away from sending it twice (2026-12-06).
+  window.addEventListener('storage', (e) => {
+    if (!selectedId || !e.key) return;
+    if (e.key === draftKey(selectedId)) {
+      if (document.hasFocus() && document.activeElement === elMsg) return;   // typing here
+      elMsg.value = e.newValue || '';
+      elMsg.style.height = 'auto';
+      elMsg.style.height = Math.min(elMsg.scrollHeight, 220) + 'px';
+      updateSendState();
+    } else if (e.key === 'rtl-files-' + selectedId) {
+      renderChips(); updateSendState();
+    }
+  });
 
   // ---- optimistic echo: show the just-sent message instantly (poll catches up in ~1s) ----
   function removeOptimistic() { const o = document.getElementById('optimistic'); if (o) o.remove(); }
@@ -1489,27 +1691,27 @@
 
   async function sendMsg() {
     const text = elMsg.value.trim();
-    const sentFiles = pendingFiles.slice();
-    const files = sentFiles.map(f => f.path);
-    if ((!text && !files.length) || !selectedId) return;
     const id = selectedId;
+    const sentFiles = attachments.get(id);
+    const files = sentFiles.map(f => f.path);
+    if ((!text && !files.length) || !id) return;
     hideSendError();
     elMsg.value = ''; elMsg.style.height = 'auto';
     localStorage.removeItem(draftKey(id));           // sent → drop the saved draft
     appendOptimistic(text, files);                   // show it immediately
-    pendingFiles = []; filesByTab[id] = []; renderChips();
+    attachments.set(id, []); renderChips();
     elSend.disabled = true; elSend.textContent = 'שולח…';
     const res = await postSend(id, text, files);
     if (!res.ok) {
       // didn't go out → everything back where it was: text (and its saved draft) + files
       removeOptimistic();
+      attachments.set(id, sentFiles);
       if (selectedId === id) {
         elMsg.value = text;
         elMsg.dispatchEvent(new Event('input', { bubbles: true }));   // auto-grow + save draft
-        pendingFiles = sentFiles; filesByTab[id] = sentFiles; renderChips();
-      } else {
-        if (text) localStorage.setItem(draftKey(id), text);
-        filesByTab[id] = sentFiles;
+        renderChips();
+      } else if (text) {
+        localStorage.setItem(draftKey(id), text);
       }
       showSendError(res.error);
     }
@@ -1656,6 +1858,13 @@
   let lastComposeOwned = false;
   function setCompose(sel) {
     const owned = !!(sel && sel.owned);
+    // EVERY chat change passes here, read-only ones included — the attachments must
+    // follow the chat on screen. They used to switch only inside loadDraft(), which runs
+    // only for chats you can write in, so a terminal chat showed (and collected) the
+    // previous chat's pictures (2026-12-01; tests/test_attachments.py).
+    attachments.show(sel);
+    elChips.style.display = owned ? '' : 'none';
+    if (!owned) { lastDraftChat = null; renderChips(); }   // empty chips; coming back reloads the draft
     elCompose.style.display = owned ? 'block' : 'none';
     if (owned) {   // reflect this chat's stored permission level into the live picker
       const p = ((window._owned || {})[sel.id] || {}).perm || 'read';
@@ -1711,6 +1920,70 @@
     return md.split(/(?=<h3 data-role=)/).filter(s => s.length);
   }
 
+  // ---- a long message of yours shows its start and its end (2026-12-06) ----------------
+  // A long paste filled the screen, and you scrolled past it every time you went up the
+  // chat. Now a message of yours longer than MSG_LONG lines shows its first MSG_HEAD lines
+  // and its last MSG_TAIL ones, with a bar between them: "⋯ עוד כ-57 שורות · הצג הכל". The
+  // end stays in view because that's often where the request is (a paste, then "what do
+  // you think?"). Opened, it shows everything, with "▲ קפל" at its top AND its bottom, so
+  // it closes from wherever you finished reading. Measured on the laid-out box (heights,
+  // not source lines), so one long paragraph, a code block or a 📋 הודבק box clip the
+  // same way and no markup is cut in two. Must run AFTER the boxes are in the page.
+  const MSG_HEAD = 10, MSG_TAIL = 10, MSG_LONG = 30;   // lines
+  // how many lines the bar hides; 0 = short enough to show whole (tests/test_tab_state.py)
+  function msgHiddenLines(lines) { return lines >= MSG_LONG ? lines - MSG_HEAD - MSG_TAIL : 0; }
+  function msgBodyKids(box) {
+    return Array.from(box.children).filter(el => !(el.tagName === 'H3' && el.dataset.role));
+  }
+  function foldLongMessages() {
+    const boxes = Array.from(elContent.querySelectorAll(':scope > .turn.seg.user:not([data-fold])'));
+    // measure every box first, then change the long ones: one layout, not one per box
+    const plan = boxes.map(box => {
+      box.dataset.fold = 'short';
+      const kids = msgBodyKids(box);
+      if (!kids.length) return null;
+      const top = kids[0].getBoundingClientRect().top;
+      const bottom = kids[kids.length - 1].getBoundingClientRect().bottom;
+      const lh = parseFloat(getComputedStyle(box).lineHeight) || 28;
+      const lines = Math.round((bottom - top) / lh);
+      return msgHiddenLines(lines) ? { box, kids, lh, lines } : null;
+    }).filter(Boolean);
+    plan.forEach(foldMessage);
+  }
+  function foldMessage({ box, kids, lh, lines }) {
+    box.dataset.fold = 'long';
+    const full = document.createElement('div'); full.className = 'msgFull';
+    kids.forEach(k => full.appendChild(k));
+    const clip = (cls, n) => {
+      const c = document.createElement('div'); c.className = cls;
+      c.style.maxHeight = (n * lh) + 'px';
+      c.setAttribute('aria-hidden', 'true');
+      const inner = document.createElement('div');
+      kids.forEach(k => inner.appendChild(k.cloneNode(true)));
+      c.appendChild(inner);
+      return c;
+    };
+    const button = (cls, text) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = cls; b.textContent = text;
+      return b;
+    };
+    const more = button('msgMore', '⋯ עוד כ-' + msgHiddenLines(lines) + ' שורות · הצג הכל');
+    const short = document.createElement('div'); short.className = 'msgShort';
+    short.append(clip('msgHead', MSG_HEAD), more, clip('msgTail', MSG_TAIL));
+    const lessTop = button('msgLess', '▲ קפל'), lessEnd = button('msgLess', '▲ קפל');
+    full.prepend(lessTop); full.append(lessEnd);
+    box.append(short, full);
+    if (box.dataset.wantOpen) box.classList.add('msgOpen');
+    more.onclick = () => box.classList.add('msgOpen');
+    const close = () => {
+      box.classList.remove('msgOpen');
+      // closing from the bottom shrinks the page above you: bring the message back into view
+      if (box.getBoundingClientRect().top < elWrap.getBoundingClientRect().top) box.scrollIntoView({ block: 'start' });
+    };
+    lessTop.onclick = close; lessEnd.onclick = close;
+  }
+
   function buildTurnBox(seg) {
     const tmp = document.createElement('div');
     tmp.innerHTML = marked.parse(boxToMd(seg));
@@ -1719,8 +1992,111 @@
     box.className = 'turn seg ' + (head && head.dataset.role === 'user' ? 'user' : 'assistant');
     // drop top-level <hr> (an <hr> must not orphan following text out of the box)
     Array.from(tmp.children).forEach(el => { if (el.tagName !== 'HR') box.appendChild(el); });
+    groupToolRuns(box);
     if (box.classList.contains('assistant')) addCopyAll(box);
     return box;
+  }
+
+  // ---- all the work of a reply under ONE fold (2026-12-01) ----------------------------
+  // A reply that ran 30 tools showed 30 rows before its answer (60 until extract.py put
+  // each output inside its call's row). Now a run of tool rows folds into one row,
+  // "🧰 12 פעולות · 📖 4 · 💻 6 …"; opening it shows them as before, each still its own fold.
+  //   - The short line Claude writes between two calls ("בודק…") folds in with them: it's
+  //     progress talk, and it is what kept splitting the run. Anything longer — a list, a
+  //     heading, a real paragraph — stays out and starts a new fold after it.
+  //   - Text before the first call and the answer after the last one are never folded.
+  //   - Plans and questions (details.plan) are for you to read: never folded.
+  //   - While the reply is running, the fold says what runs now; see markLive().
+  const NARRATION_MAX = 240;   // chars — a progress line, not a message
+  function isToolRow(el) {
+    return !!el && el.tagName === 'DETAILS' && el.classList.contains('tool') &&
+      !el.classList.contains('plan');
+  }
+  function isNarration(el) {
+    return !!el && el.tagName === 'P' && !el.querySelector('img, table') &&
+      el.textContent.trim().length <= NARRATION_MAX;
+  }
+  // [start, end] index pairs of the runs to fold, given the turn's top-level children.
+  // Pure (no DOM writes), so tests/test_tool_group.py can check the rules above.
+  function toolRuns(kids) {
+    const runs = [];
+    let i = 0;
+    while (i < kids.length) {
+      if (!isToolRow(kids[i])) { i++; continue; }
+      let end = i;
+      for (;;) {                       // extend past narration only if another tool row follows
+        let k = end + 1;
+        while (k < kids.length && isNarration(kids[k])) k++;
+        if (k < kids.length && isToolRow(kids[k])) end = k; else break;
+      }
+      let rows = 0;
+      for (let k = i; k <= end; k++) if (isToolRow(kids[k])) rows++;
+      if (rows >= 2) runs.push([i, end]);   // a lone call stays a plain row — no fold around one
+      i = end + 1;
+    }
+    return runs;
+  }
+  function toolGroupSummary(rows) {
+    const kinds = new Map();
+    rows.forEach(r => {
+      const s = r.querySelector(':scope > summary');
+      const icon = ((s && s.textContent.trim()) || '🔧').split(/\s+/)[0];
+      kinds.set(icon, (kinds.get(icon) || 0) + 1);
+    });
+    const errs = rows.filter(r => r.classList.contains('err')).length;
+    const last = rows[rows.length - 1];
+    const lastSum = last.querySelector(':scope > summary');
+    return {
+      text: '🧰 ' + rows.length + ' פעולות · ' +
+        Array.from(kinds, ([k, n]) => k + ' ' + n).join(' · ') +
+        (errs ? ' · ❌ ' + errs + ' נכשלו' : ''),
+      now: last.classList.contains('pending') && lastSum
+        ? ' · עכשיו: ' + lastSum.textContent.trim() + ' ⏳' : '',
+    };
+  }
+  function groupToolRuns(box) {
+    const kids = Array.from(box.children);
+    toolRuns(kids).forEach(([a, b]) => {
+      const members = kids.slice(a, b + 1);
+      const rows = members.filter(isToolRow);
+      const sum = toolGroupSummary(rows);
+      const g = document.createElement('details');
+      g.className = 'toolgroup' + (sum.now ? ' running' : '');
+      const s = document.createElement('summary');
+      s.textContent = sum.text;
+      if (sum.now) {
+        const now = document.createElement('span');
+        now.className = 'tg-now'; now.textContent = sum.now;
+        s.appendChild(now);
+      }
+      g.appendChild(s);
+      box.insertBefore(g, members[0]);
+      members.forEach(m => g.appendChild(m));
+    });
+  }
+  // Which folds you had open, so rebuilding a turn doesn't snap them shut. A running
+  // reply's last turn is rebuilt on every change — without this, opening the fold to
+  // watch it work lasted until the next tool call. Keyed by order of appearance, which
+  // only grows at the end while a turn is being written.
+  function foldState(box) {
+    const st = {};
+    box.querySelectorAll('details.toolgroup').forEach((d, i) => { st['g' + i] = d.open; });
+    box.querySelectorAll('details.tool').forEach((d, i) => { st['t' + i] = d.open; });
+    if (box.classList.contains('msgOpen')) st.msgOpen = true;   // a long message you opened
+    return st;
+  }
+  function applyFoldState(box, st) {
+    box.querySelectorAll('details.toolgroup').forEach((d, i) => { if (('g' + i) in st) d.open = st['g' + i]; });
+    box.querySelectorAll('details.tool').forEach((d, i) => { if (('t' + i) in st) d.open = st['t' + i]; });
+    if (st.msgOpen) box.dataset.wantOpen = '1';   // foldMessage opens it once it's measured
+  }
+  // Is the chat on screen working right now? Drives the ⏳ on a call that has no output
+  // yet (and the fold's "עכשיו: …"). Without it, a call left without output because the
+  // session died would spin forever; with it, that call reads "ללא פלט".
+  // Web chat → this page started a turn (statusMap); terminal chat → a live claude holds it.
+  function markLive(sel) {
+    const live = !!sel && (!!statusMap[sel.id] || (!sel.owned && !!sel.active && !sel.guess));
+    elContent.classList.toggle('live', live);
   }
 
   function renderTurns(md, sameSession, sel) {
@@ -1736,6 +2112,8 @@
       elContent.innerHTML = '';
       elContent.appendChild(frag);
       renderedSegs = segs.slice(); renderedFor = sel.id;
+      foldLongMessages();
+      markTail();
       return;
     }
     // same session: keep the unchanged leading segments, rebuild only from the first diff
@@ -1743,16 +2121,28 @@
     while (p < segs.length && p < renderedSegs.length && segs[p] === renderedSegs[p]) p++;
     if (segs.length > renderedSegs.length) removeOptimistic();   // a real turn landed → drop the local echo
     const boxes = Array.from(elContent.querySelectorAll(':scope > .turn.seg'));
-    for (let i = boxes.length - 1; i >= p; i--) boxes[i].remove();
+    const folds = {};                                  // box index → which folds were open
+    for (let i = boxes.length - 1; i >= p; i--) { folds[i] = foldState(boxes[i]); boxes[i].remove(); }
     const frag = document.createDocumentFragment();
-    for (let i = p; i < segs.length; i++) frag.appendChild(buildTurnBox(segs[i]));
+    for (let i = p; i < segs.length; i++) {
+      const box = buildTurnBox(segs[i]);
+      if (folds[i]) applyFoldState(box, folds[i]);
+      frag.appendChild(box);
+    }
     // keep the live overlays (#optimistic/#streaming/#interrupted) at the very end
     const overlay = elContent.querySelector('#optimistic, #streaming, #interrupted');
     if (overlay) elContent.insertBefore(frag, overlay); else elContent.appendChild(frag);
     renderedSegs = segs.slice();
+    foldLongMessages();
+    markTail();
+  }
+  // the newest turn is the only one that can still be running (see markLive)
+  function markTail() {
+    const all = elContent.querySelectorAll(':scope > .turn.seg');
+    all.forEach((b, i) => b.classList.toggle('tail', i === all.length - 1));
   }
 
-  // append a "copy all" button that copies the full text of Claude's reply
+  // append a "📋 העתק תשובה" button that copies Claude's answer (see answerStart)
   // ---- rich copy ----------------------------------------------------------
   // A <table> read as text is tab-separated soup — paste it anywhere and the table
   // is gone. So: re-serialise tables to markdown pipe rows for the plain-text
@@ -1769,10 +2159,40 @@
             ...rows.slice(heads).map(line)].join('\n');
   }
 
-  function copyRich(srcNode, btn, label) {
+  // What a reply's 📋 button takes (2026-12-06): the ANSWER, the way Claude.ai and ChatGPT
+  // copy a reply: what Claude wrote after its last tool call, without the calls, their
+  // output, or the "בודק…" lines between them. A reply with no calls is copied whole; one
+  // where nothing follows the last call keeps all its text, minus the calls. Shift+click
+  // copies everything, calls included, as the button did before.
+  // answerStart is pure (tests/test_copy_answer.py): the index the answer starts at among
+  // the turn's top-level children, or -1 when no text follows the last call.
+  function isWorkRow(el) {
+    return isToolRow(el) || (!!el && el.tagName === 'DETAILS' && el.classList.contains('toolgroup'));
+  }
+  function answerStart(kids) {
+    let last = -1;
+    kids.forEach((el, i) => { if (isWorkRow(el)) last = i; });
+    if (last < 0) return 0;
+    return kids.slice(last + 1).some(el => el.textContent.trim()) ? last + 1 : -1;
+  }
+  function keepAnswerOnly(node) {
+    const kids = Array.from(node.children);
+    const at = answerStart(kids);
+    if (at >= 0) kids.slice(0, at).forEach(el => el.remove());
+    else kids.filter(isWorkRow).forEach(el => el.remove());
+  }
+
+  function copyRich(srcNode, btn, label, answerOnly) {
     const clone = srcNode.cloneNode(true);
     clone.removeAttribute('id');                                    // no duplicate ids while it's parked
-    clone.querySelectorAll('h3, .copyall').forEach(n => n.remove()); // drop the header + the button itself
+    // drop the reply's 👤/🤖 header + the button itself. Only the header: a ### heading
+    // in the text is content (a bare 'h3' here silently dropped it from every copy).
+    clone.querySelectorAll('h3[data-role], .copyall').forEach(n => n.remove());
+    if (answerOnly) {
+      keepAnswerOnly(clone);
+      // a box that is only calls, no words: copying "nothing" helps no one, so copy them
+      if (!clone.textContent.trim()) return copyRich(srcNode, btn, label, false);
+    }
     clone.querySelectorAll('details').forEach(d => d.open = true);   // include collapsed tool blocks
     const html = clone.innerHTML;
     clone.querySelectorAll('table').forEach(t =>
@@ -1801,8 +2221,9 @@
     const btn = document.createElement('button');
     btn.className = 'copyall';
     btn.type = 'button';
-    btn.textContent = '📋 העתק הכל';
-    btn.onclick = () => copyRich(box, btn, '📋 העתק הכל');
+    btn.textContent = '📋 העתק תשובה';
+    btn.title = 'מעתיק את התשובה בלבד, בלי הפעולות והפלט שלהן. Shift+לחיצה: הכל, כולל הפעולות';
+    btn.onclick = (e) => copyRich(box, btn, '📋 העתק תשובה', !e.shiftKey);
     box.appendChild(btn);
   }
 
@@ -1958,8 +2379,7 @@
         // generic fallback never gets a chance to pick something unrelated
         const strip = [...elTabs.querySelectorAll('.tab')].map(t => t.dataset.id);
         selectedId = neighbourOf(strip, s.id);
-        if (selectedId) localStorage.setItem('rtl-selected', selectedId);
-        else localStorage.removeItem('rtl-selected');
+        rememberSelected(selectedId);
         pendingId = null; lastMd = null; lastSelected = null;
       }
       localStorage.removeItem('rtl-name-' + s.id);
@@ -1970,9 +2390,10 @@
     tab.onclick = () => {
       selectedId = s.id;
       delete doneTabs[s.id];                // opening the tab clears its "finished" ✓
-      localStorage.setItem('rtl-selected', selectedId);
+      rememberSelected(selectedId);
       seenAt[s.id] = actAt(s);
       lastMd = null; lastSelected = null;   // force re-render of new tab
+      tick();                               // now, not at the next second's tick
     };
     tab.ondblclick = (e) => {
       e.preventDefault();
@@ -2051,6 +2472,7 @@
       const res = await fetch(sel.md + '?t=' + Date.now(), { cache: 'no-store' });
       if (!res.ok) throw new Error(res.status);
       const md = await res.text();
+      if (sel.id !== selectedId) return;     // you picked another chat while this one loaded
       if (md === lastMd && sel.id === lastSelected) return;
       const sameSession = (sel.id === lastSelected);
       const prevTop = elWrap.scrollTop;
@@ -2103,11 +2525,24 @@
     link.href = 'data:image/svg+xml,' + encodeURIComponent(svg);
   }
   function anyDoneFlash() { const now = Date.now(); return Object.values(doneFlash).some(t => now < t); }
+  // The browser tab's title and icon speak for the chat THIS tab shows, by name (2026-12-06).
+  // They used to say "● עובד…" in every tab whenever any chat anywhere was running, so two
+  // tabs looked the same and neither told you which one was busy. Other chats' state is on
+  // their rows in the list (⏳ / ✓) and in the status line.
+  // pure (tests/test_tab_state.py): state is 'work' | 'done' | 'idle'
+  function docTitle(name, state) {
+    let n = String(name || '').replace(/\s+/g, ' ').trim();
+    if (n.length > 40) n = n.slice(0, 40) + '…';
+    const tail = (n ? n + ' · ' : '') + 'RTL Chat';
+    return state === 'work' ? '● עובד… · ' + tail : state === 'done' ? '✓ מוכן · ' + tail : tail;
+  }
   function updateDocTitle() {
-    const base = 'Claude · RTL Chat';
-    if (Object.keys(statusMap).length) { document.title = '● עובד… · ' + base; setFavicon('work'); }
-    else if (anyDoneFlash()) { document.title = '✓ מוכן · ' + base; setFavicon('done'); }
-    else { document.title = base; setFavicon('idle'); }
+    const s = (window._all || []).find(x => x.id === selectedId);
+    const icon = statusMap[selectedId] ? 'work'
+      : (doneFlash[selectedId] && Date.now() < doneFlash[selectedId]) ? 'done' : 'idle';
+    const t = docTitle(s ? tabName(s) : '', icon);
+    if (document.title !== t) document.title = t;
+    if (updateDocTitle.icon !== icon) { updateDocTitle.icon = icon; setFavicon(icon); }
   }
 
   // big header pill for the CURRENT chat — 🟡 working (with elapsed) / 🟢 ready
@@ -2285,9 +2720,9 @@
   //   - the file has been still for 10s (an edit in progress may be half-done)
   //   - no reply is being written (that's also when Claude edits this very file)
   //   - you're not in the middle of something: typing in the last 8s, the 📋 pad open,
-  //     an attachment waiting to be sent, a panel edge being dragged, a task half-typed
-  // Nothing is lost: compose drafts are already saved per chat, and the ⌨️ fixer's text
-  // is carried across the reload (pageCarry below).
+  //     a file still uploading, a panel edge being dragged, a task half-typed
+  // Nothing is lost: compose drafts AND their attachments are saved per chat (localStorage),
+  // and the ⌨️ fixer's text is carried across the reload (pageCarry below).
   const PAGE_STILL_MS = 10000, TYPING_MS = 8000;
   function shouldReloadPage(p) {
     return !!(p.loaded && p.current && p.current !== p.loaded &&
@@ -2299,7 +2734,7 @@
     const pad = document.getElementById('pad');
     const task = document.getElementById('notesInput');
     return (Date.now() - lastKeyAt < TYPING_MS) ||
-      !!(pad && pad.classList.contains('open')) || pendingFiles.length > 0 ||
+      !!(pad && pad.classList.contains('open')) || uploadsInFlight > 0 ||
       /\b(sideDrag|railDrag|kbDrag)\b/.test(document.body.className) ||
       !!(task && task.value.trim());
   }
@@ -2314,7 +2749,26 @@
     location.reload();
   }
 
-  async function tick() {
+  // ONE tick at a time (2026-12-06). A click on a chat now ticks at once instead of waiting
+  // for the next second; overlapping ticks could let the slower one paint the chat you had
+  // just left over the one you picked. A tick stuck for 10s (a hung fetch) stops blocking.
+  // serialOnce is pure (tests/test_tab_state.py): calls while a run is going become ONE
+  // more run after it, never a second run beside it.
+  function serialOnce(run, staleMs) {
+    let busy = false, again = false, started = 0;
+    return async function go() {
+      if (busy && Date.now() - started < staleMs) { again = true; return; }
+      busy = true; started = Date.now();
+      try { await run(); }
+      finally {
+        busy = false;
+        if (again) { again = false; go(); }
+      }
+    };
+  }
+  let tickGate = null;
+  function tick() { return (tickGate || (tickGate = serialOnce(tickOnce, 10000)))(); }
+  async function tickOnce() {
     try {
       try { window._owned = await (await fetch('owned.json?t=' + Date.now(), { cache: 'no-store' })).json() || {}; }
       catch (e) { window._owned = window._owned || {}; }
@@ -2368,6 +2822,7 @@
         sel = { id: selectedId, owned: true, md: null, tokens: 0, out: 0, mtime: 0 };
       }
       setCompose(sel);
+      markLive(sel);
       renderWorking();
       updateDocTitle();
       updateWorkState();
@@ -2529,6 +2984,95 @@
     render();
     setInterval(setTitle, 60000);   // keep the weekday title fresh across midnight
   })();
+
+  // The 🌐 panel's rows, from sites.json. Pure (tests/test_sites_panel.py): only http(s)
+  // addresses become links, so a javascript: one in the file can't run, and every text is
+  // escaped. A site on this Mac (local) gets a dot the panel then probes; one on the web, 🌍.
+  function sitesHtml(data) {
+    const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g,
+      c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const okUrl = u => /^https?:\/\//i.test(u || '');
+    let html = '';
+    for (const g of (data && data.groups) || []) {
+      const sites = (g.sites || []).filter(s => okUrl(s.url));
+      if (!sites.length) continue;
+      html += '<div class="siteGroup">' + esc(g.title) + '</div>';
+      for (const s of sites) {
+        html += '<a class="siteRow" target="_blank" rel="noopener" href="' + esc(s.url) + '" title="' + esc(s.url) + '"'
+          + (s.local ? ' data-probe="' + esc(s.url) + '"' : '') + '>'
+          + (s.local ? '<span class="siteDot" title="בודק…"></span>'
+                     : '<span class="siteWeb" title="באינטרנט">🌍</span>')
+          + '<span class="siteTxt"><span class="siteName">' + esc(s.name) + '</span>'
+          + (s.desc ? '<span class="siteDesc">' + esc(s.desc) + '</span>' : '')
+          + '</span></a>';
+      }
+    }
+    return html;
+  }
+
+  // 🌐 my sites: the button beside 📝 משימות opens the sites he built for himself. The list
+  // lives in sites.json, read fresh on every open so an edit shows without a reload. A site on
+  // this Mac gets a dot: green = it answers, gray = it's off.
+  (function () {
+    const fab = document.getElementById('sitesFab'), pop = document.getElementById('sites');
+    const body = document.getElementById('sitesBody'), head = document.getElementById('sitesHead');
+    function probe(url, dot) {
+      const ctl = new AbortController();
+      const t = setTimeout(() => ctl.abort(), 2500);
+      fetch(url, { mode: 'no-cors', cache: 'no-store', signal: ctl.signal })
+        .then(() => { dot.className = 'siteDot up'; dot.title = 'פועל'; })
+        .catch(() => { dot.className = 'siteDot down'; dot.title = 'כבוי — לא עונה כרגע'; })
+        .finally(() => clearTimeout(t));
+    }
+    async function load() {
+      let data;
+      try {
+        const r = await fetch('sites.json', { cache: 'no-store' });
+        if (!r.ok) throw new Error(String(r.status));
+        data = await r.json();
+      } catch (e) {
+        body.innerHTML = '<div class="notesEmpty">לא הצלחתי לקרוא את הרשימה (sites.json)</div>';
+        return;
+      }
+      const html = sitesHtml(data);
+      body.innerHTML = (html || '<div class="notesEmpty">הרשימה ריקה</div>')
+        + '<div id="sitesFoot">🟢 פועל · ⚪ כבוי · 🌍 באינטרנט</div>';
+      body.querySelectorAll('[data-probe]').forEach(a => probe(a.dataset.probe, a.querySelector('.siteDot')));
+    }
+    function close() { pop.classList.remove('open'); fab.classList.remove('on'); }
+    fab.addEventListener('click', () => {
+      if (pop.classList.contains('open')) { close(); return; }
+      pop.classList.add('open'); fab.classList.add('on');
+      placeUnder(pop, fab);
+      load();
+    });
+    head.addEventListener('click', close);
+    document.addEventListener('mousedown', (e) => {
+      if (pop.classList.contains('open') && !pop.contains(e.target) && !fab.contains(e.target)) close();
+    });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+  })();
+
+  // A link anywhere on this page (a reply, the pad, a tool's output) opens in a NEW tab, so
+  // the chat stays exactly where he was. Only links to another page: a #anchor within this
+  // page still just scrolls. Cmd/Ctrl/Shift/Alt/middle-click keep the browser's own meaning.
+  // Setting target during the click works because the browser follows the link after the
+  // click handlers run, so it stays a real link click (no popup blocker).
+  // linkOpensNewTab is pure (tests/test_links.py): web links only, and not a #anchor here.
+  function linkOpensNewTab(href, here) {
+    let u, h;
+    try { u = new URL(href, here); h = new URL(here); } catch (_) { return false; }
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+    const samePage = u.origin === h.origin && u.pathname === h.pathname && u.search === h.search;
+    return !(samePage && u.hash);
+  }
+  document.addEventListener('click', (e) => {
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const a = e.target.closest ? e.target.closest('a[href]') : null;
+    if (!a || a.getAttribute('target') || !linkOpensNewTab(a.href, location.href)) return;
+    a.target = '_blank';
+    a.rel = 'noopener';
+  }, true);
 
   tick();
   setInterval(tick, 1000);

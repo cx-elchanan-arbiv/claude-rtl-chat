@@ -18,3 +18,5 @@ TROUBLESHOOTING.md
 .playwright-mcp/
 matza-site/
 hidden.json
+img/
+sites.json
