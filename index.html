@@ -2,6 +2,7 @@
 <html lang="he" dir="rtl">
 <head>
 <meta charset="utf-8">
+<meta name="chat-key" content="__CHAT_KEY__">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Claude · RTL Chat (V2)</title>
 <link id="favicon" rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231e1e2e'/%3E%3Ccircle cx='16' cy='16' r='9' fill='%2389b4fa'/%3E%3C/svg%3E">
@@ -762,6 +763,19 @@
     padding: 8px 16px; font-size: 14px; color: var(--accent);
     background: var(--code-bg); border-top: 1px solid var(--border); }
   #working.on { display: flex; }
+  /* the working card (6.12.2026): status line, what it does now, and every step so far */
+  #working.card { display: block; padding: 10px 16px 8px; }
+  #working .wtop { display: flex; align-items: center; gap: 9px; }
+  #working .wmeta { color: var(--fg); opacity: .75; font-size: 13px; }
+  #working .wnow { margin: 6px 0 2px; color: var(--fg); font-size: 14px; line-height: 1.5;
+    overflow-wrap: anywhere; }
+  #working details.wsteps { margin-top: 4px; font-size: 13px; color: var(--fg); opacity: .85; }
+  #working details.wsteps summary { cursor: pointer; color: var(--accent); width: fit-content; }
+  #working details.wsteps ol { margin: 6px 0 0; padding-inline-start: 26px; max-height: 32vh;
+    overflow-y: auto; line-height: 1.55; }
+  #working details.wsteps li { overflow-wrap: anywhere; }
+  #working details.wsteps .st { opacity: .6; font-variant-numeric: tabular-nums; }
+  #working details.wsteps li.said { font-style: italic; opacity: .8; }
   #working.done { color: var(--new); }
   #working.done .pdot { background: var(--new); animation: none; }
   /* floating "jump to latest" button — shown only when scrolled up */
@@ -837,7 +851,8 @@
       <span id="newBtn">➕ שיחה חדשה</span>
       <select id="dirSel" title="באיזו תיקייה תרוץ השיחה החדשה"></select>
       <select id="permSel" title="רמת-הרשאה לשיחה החדשה">
-        <option value="read">🔒 קריאה</option>
+        <option value="ro" title="רק קורא ומחפש. לא מריץ פקודות, לא משנה קבצים, לא שולח עוזרים">🔒 רק קריאה</option>
+        <option value="read" title="כמו בטרמינל: קורא, מריץ פקודות ועוזרים לפי ההגדרות שלך ב-Claude Code">🔓 רגיל</option>
         <option value="edit">✏️ עריכות</option>
         <option value="full">⚡ כוח מלא</option>
       </select>
@@ -922,7 +937,8 @@
   <div id="compose">
     <div id="composeInner">
       <select id="permLive" title="רמת-הרשאה לשיחה הנוכחית — משפיעה על ההודעה הבאה">
-        <option value="read">🔒 קריאה</option>
+        <option value="ro" title="רק קורא ומחפש. לא מריץ פקודות, לא משנה קבצים, לא שולח עוזרים">🔒 רק קריאה</option>
+        <option value="read" title="כמו בטרמינל: קורא, מריץ פקודות ועוזרים לפי ההגדרות שלך ב-Claude Code">🔓 רגיל</option>
         <option value="edit">✏️ עריכות</option>
         <option value="full">⚡ כוח מלא</option>
       </select>
@@ -961,6 +977,23 @@
   </div>
   <footer><span id="foot-max"></span><span id="foot-tok"></span></footer>
 <script>
+  // Every POST to this server must carry the key the server baked into the page (serve.py,
+  // request_allowed). One wrapper here, so no call site can forget it.
+  (() => {
+    const key = (document.querySelector('meta[name="chat-key"]') || {}).content || '';
+    const orig = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      init = init || {};
+      const url = typeof input === 'string' ? input : (input && input.url) || '';
+      const same = !/^[a-z]+:/i.test(url) || url.startsWith(location.origin + '/');
+      if (same && (init.method || 'GET').toUpperCase() === 'POST') {
+        const h = new Headers(init.headers || {});
+        h.set('X-Chat-Key', key);
+        init = Object.assign({}, init, { headers: h });
+      }
+      return orig(input, init);
+    };
+  })();
   if (window.marked) marked.setOptions({ breaks: true, gfm: true });
 
   // ---- box-drawing tables → real markdown tables --------------------------
@@ -1210,32 +1243,65 @@
     if (s === 'thinking') return '🤔 חושב…';
     return '⏳ עובד';
   }
-  // the body text of the bottom working line (spinner + label + elapsed + tokens)
+  // the card's top line: spinner · עובד · elapsed · model · tokens (what it does is the line below)
+  const MODEL_NAMES = { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku', fable: 'Fable' };
   function workBodyText(st) {
     const secs = elapsedSecs(st);
-    let txt = SPIN[spinFrame % SPIN.length] + ' ' + workLabel(st) + ' · ' + fmtElapsed(secs);
-    if (st.tokens) txt += ' · ' + fmtTok(st.tokens) + ' טוקנים עד עכשיו';
+    let txt = SPIN[spinFrame % SPIN.length] + ' עובד · ' + fmtElapsed(secs);
+    if (st.model) txt += ' · ' + (MODEL_NAMES[st.model] || st.model);
+    txt += ' · ' + (st.tokens ? fmtTok(st.tokens) : '0') + ' טוקנים';
     return txt;
   }
+  // one step of the list: "12:39 · 🔧 מריץ פקודה: npm test" or a line Claude wrote on the way
+  function stepHtml(x) {
+    const d = new Date((x.t || 0) * 1000);
+    const hm = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+    const what = x.tool ? '🔧 ' + friendlyTool(x.tool) + (x.target ? ': \u2068' + x.target + '\u2069' : '')
+                        : '💬 ' + (x.text || '');
+    return '<li' + (x.tool ? '' : ' class="said"') + '><span class="st">' + hm + '</span> · <bdi>' +
+      esc(what) + '</bdi></li>';
+  }
+  let stepsOpen = false;     // the step list stays open/closed as you left it, across ticks
+  let workSig = '';          // rebuild the card only when something in it changed
   function renderWorking() {
     const st = statusMap[selectedId];
     if (serverDown && st) {   // can't reach the server mid-run — show it, don't spin forever
-      elWorking.className = 'on';
+      elWorking.className = 'on'; workSig = '';
       elWorking.innerHTML = '<span class="pdot"></span><bdi dir="rtl">🔄 השרת מאותחל… ' +
         'התשובה ממשיכה ברקע ותופיע כשהשרת יחזור</bdi>';
       return;
     }
     if (!st) {   // not running — but flash "✓ הסתיים" briefly if this chat just finished
       if (doneFlash[selectedId] && Date.now() < doneFlash[selectedId]) {
-        elWorking.className = 'on done';
+        elWorking.className = 'on done'; workSig = '';
         elWorking.innerHTML = '<span class="pdot"></span><bdi dir="rtl">✓ הסתיים</bdi>';
-      } else { elWorking.className = ''; elWorking.innerHTML = ''; }
+      } else { elWorking.className = ''; elWorking.innerHTML = ''; workSig = ''; }
       return;
     }
-    elWorking.className = 'on';
+    const steps = st.steps || [];
+    const sig = [selectedId, st.state, st.detail, st.target, steps.length, st.model].join('|');
+    if (sig === workSig && elWorking.classList.contains('card')) {
+      const wb = elWorking.querySelector('.wbody');
+      if (wb) wb.textContent = workBodyText(st);
+      return;
+    }
+    workSig = sig;
+    elWorking.className = 'on card';
     // bdi + dir=rtl isolates any residual latin (unknown tool names) so the line never scrambles
-    elWorking.innerHTML = '<span class="pdot"></span><bdi class="wbody" dir="rtl">' + esc(workBodyText(st)) + '</bdi>' +
-      '<button id="stopBtn" title="עצור (כמו ESC) — אפשר אז לתקן/להוסיף">⏹ עצור</button>';
+    const list = elWorking.querySelector('details.wsteps ol');
+    const keepScroll = list && list.scrollTop + list.clientHeight < list.scrollHeight - 8 ? list.scrollTop : null;  // null = follow the newest
+    elWorking.innerHTML =
+      '<div class="wtop"><span class="pdot"></span><bdi class="wbody" dir="rtl">' + esc(workBodyText(st)) + '</bdi>' +
+      '<button id="stopBtn" title="עצור (כמו ESC) — אפשר אז לתקן/להוסיף">⏹ עצור</button></div>' +
+      '<div class="wnow"><bdi dir="rtl">' + esc(workLabel(st)) + '</bdi></div>' +
+      (steps.length ? '<details class="wsteps"' + (stepsOpen ? ' open' : '') + '><summary>כל הצעדים (' +
+        steps.length + ')</summary><ol>' + steps.map(stepHtml).join('') + '</ol></details>' : '');
+    const det = elWorking.querySelector('details.wsteps');
+    if (det) {
+      det.addEventListener('toggle', () => { stepsOpen = det.open; });
+      const ol = det.querySelector('ol');
+      if (keepScroll !== null) ol.scrollTop = keepScroll; else ol.scrollTop = ol.scrollHeight;
+    }
     const sb = document.getElementById('stopBtn');
     if (sb) sb.onclick = async () => {
       sb.disabled = true; sb.textContent = 'עוצר…';

@@ -28,6 +28,9 @@ its naming convention. `tests/run.py` is the fallback that always works.
 | `test_extract_index.py` | The session index: real-activity time vs. the file's mtime, `origin`, the `bg` flag, and liveness that ignores the daemon's plumbing |
 | `test_view_filter.py` | The chat list's whole rule set: the two independent view filters and every combination, the open / history / all choice, where the selection lands when a tab disappears, how a tab that's only kept for you announces itself, and the status line's three separate counts |
 | `test_close_empty.py` | `close_empty_owned()` — a browser tab that never got a message closes after a day; one that spoke, a fresh one, or one mid-send is never touched |
+| `test_access.py` | Who may talk to the server: GET needs one of our Hosts; POST needs our Host, our Origin and the secret key; the key file is private and outside the served folder |
+| `test_running_turns.py` | `find_running_turns()` — finding, in `ps`, a turn a previous server started |
+| `test_live_server.py` | The real server on a spare port: the page gets its key and can send; another site, a script, a strange Host are refused (403) with no CORS header; every POST in the page is relative so the key wrapper covers it; a turn still running after a restart shows as working and clears when it ends |
 | `test_page_structure.py` | Every element the main script looks up sits BEFORE it in the page — one that doesn't makes the lookup return null and the whole page die on load |
 | `test_live_line.py` | The live working line: `tool_target()` says what a tool works on, thinking is one honest word (the rotating verbs must not come back) |
 | `test_hide_api.py` | Hiding a conversation from history — the list round-trip, a corrupt list, and the rule that an owned chat can't be hidden |

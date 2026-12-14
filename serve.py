@@ -18,6 +18,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -28,6 +29,49 @@ import uuid
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 PORT = 7778
+# Who may talk to this server (2026-12-06). It runs Claude Code with no permission limits, so
+# before this ANY web page open in Chrome could POST /send to it (CORS was "*") and read every
+# conversation, and any process on this Mac could drive it. Now:
+#   - Host must be one of ours      → a rebinding domain pointing at 127.0.0.1 is refused
+#   - every POST needs an allowed Origin AND the secret key the page gets when it's served
+#   - no CORS headers at all        → other origins can't read replies (or pass a preflight)
+# The key lives OUTSIDE the served folder, so it can't be fetched as a static file.
+ALLOWED_HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}", "chat.makeyvid.ai"}
+ALLOWED_ORIGINS = {f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}", "https://chat.makeyvid.ai"}
+KEY_FILE = os.path.expanduser("~/Library/Application Support/claude-rtl-chat/key")
+
+
+def load_key(path=None):
+    """The secret every POST must carry. Made once, kept across restarts (0600)."""
+    path = path or KEY_FILE
+    try:
+        with open(path, encoding="utf-8") as fh:
+            k = fh.read().strip()
+        if len(k) >= 32:
+            return k
+    except OSError:
+        pass
+    import secrets
+    k = secrets.token_urlsafe(32)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(k)
+    return k
+
+
+KEY = None   # loaded in main (tests set it themselves)
+
+
+def request_allowed(method, host, origin, key):
+    """One rule for every request. GET: right Host. POST: right Host + Origin + key."""
+    if (host or "").lower() not in ALLOWED_HOSTS:
+        return False
+    if method == "GET":
+        return True
+    import hmac
+    return (origin in ALLOWED_ORIGINS and bool(KEY) and bool(key)
+            and hmac.compare_digest(key, KEY))
 OWNED = os.path.join(BASE, "owned.json")
 # Sessions the user hid from the history strip. A VIEW list, not a delete: the transcripts
 # stay in ~/.claude/projects exactly as Claude Code wrote them (they're that terminal's data
@@ -67,6 +111,14 @@ UPLOAD_NAME_RE = re.compile(r"^[0-9a-f]{8}_")        # the prefix do_POST assign
 #   result the model recovers from, and read-only MCP tools bypass the allowedTools
 #   whitelist — which is why --chrome is gated to "full" only (see run_claude).
 PERM_MODES = {
+    # "ro" (6.12.2026): REALLY read-only. dontAsk refuses anything not on the allow list, and
+    # the tools that change things are removed outright (Agent too: a helper could run them).
+    "ro": ["--permission-mode", "dontAsk",
+           "--allowedTools", "Read,Grep,Glob,WebFetch,WebSearch,TodoWrite",
+           "--disallowedTools", "Bash,Edit,Write,NotebookEdit,Agent,Task"],
+    # "read" is the historic name of the DEFAULT level. It was never read-only: under the
+    # user's global permission mode (auto) Claude runs commands here too. The page now calls
+    # it "רגיל"; the key stays "read" so existing chats keep exactly what they had.
     "read": ["--allowedTools", "Read,Grep,Glob,WebFetch,WebSearch,TodoWrite"],
     "edit": ["--permission-mode", "acceptEdits"],
     "full": ["--permission-mode", "bypassPermissions"],
@@ -173,6 +225,75 @@ def tool_target(name, inp):
 def clear_status(sid):
     with _status_lock:
         _status.pop(sid, None)
+
+
+MAX_STEPS = 300   # the step list in the working card; older ones drop off the top
+
+
+def add_step(sid, tool=None, target="", text="", t=None):
+    """One line in the working card's step list: a tool call (what it works on) or a short
+    line Claude wrote on the way. Before 6.12.2026 the page had one line that showed only
+    the current tool, so you couldn't tell what had already happened."""
+    step = {"t": t or time.time()}
+    if tool:
+        step["tool"], step["target"] = tool, target or ""
+    else:
+        line = " ".join((text or "").split())
+        if not line:
+            return
+        step["text"] = line[:160] + ("…" if len(line) > 160 else "")
+    with _status_lock:
+        s = _status.get(sid)
+        if s is None:
+            return
+        steps = s.setdefault("steps", [])
+        steps.append(step)
+        if len(steps) > MAX_STEPS:
+            del steps[:len(steps) - MAX_STEPS]
+
+
+def _iso_secs(ts):
+    from datetime import datetime
+    try:
+        return datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
+    except Exception:
+        return None
+
+
+def steps_from_transcript(lines, since, seen=None):
+    """From transcript lines (JSONL), the steps and output tokens of what happened after
+    `since` (epoch secs). Used for a turn a previous server started — we have no stream for
+    it, only the transcript Claude Code keeps writing. Pure, so it's testable."""
+    steps, tokens = [], 0
+    for line in lines:
+        try:
+            d = json.loads(line)
+        except Exception:
+            continue
+        if d.get("type") != "assistant":
+            continue
+        t = _iso_secs(d.get("timestamp") or "")
+        if t is None or t < since:
+            continue
+        m = d.get("message") or {}
+        # one API message is written as several lines (one per block), each with the same
+        # usage — count each message once
+        mid = m.get("id")
+        if seen is None or mid not in seen:
+            tokens += ((m.get("usage") or {}).get("output_tokens") or 0)
+            if seen is not None and mid:
+                seen.add(mid)
+        for b in m.get("content") or []:
+            if not isinstance(b, dict):
+                continue
+            if b.get("type") == "tool_use":
+                steps.append({"t": t, "tool": b.get("name"),
+                              "target": tool_target(b.get("name"), b.get("input"))})
+            elif b.get("type") == "text":
+                line_ = " ".join((b.get("text") or "").split())
+                if line_:
+                    steps.append({"t": t, "text": line_[:160] + ("…" if len(line_) > 160 else "")})
+    return steps, tokens
 
 
 def interrupted_path(sid):
@@ -435,7 +556,8 @@ def run_claude(sid, text):
            *model_flags, *chrome_flag, *perm_flags]
     env = os.environ.copy()
     env["PATH"] = CHILD_PATH
-    set_status(sid, state="thinking", started=time.time(), detail=None, tokens=0, target="")
+    set_status(sid, state="thinking", started=time.time(), detail=None, tokens=0, target="",
+               model=owned.get("model") or DEFAULT_MODEL, steps=[])
     clear_interrupted(sid)   # this retry supersedes any earlier crashed attempt
     partial = [""]   # live assistant text for this turn, streamed to the browser via /status
     # output tokens for the WHOLE turn. message_delta counts only its own API message, so the
@@ -472,8 +594,11 @@ def run_claude(sid, text):
                 # the finished message, tool inputs complete: say what each tool works on
                 for blk in ((e.get("message") or {}).get("content") or []):
                     if isinstance(blk, dict) and blk.get("type") == "tool_use":
-                        set_status(sid, state="tool", detail=blk.get("name"),
-                                   target=tool_target(blk.get("name"), blk.get("input")))
+                        tgt = tool_target(blk.get("name"), blk.get("input"))
+                        set_status(sid, state="tool", detail=blk.get("name"), target=tgt)
+                        add_step(sid, tool=blk.get("name"), target=tgt)
+                    elif isinstance(blk, dict) and blk.get("type") == "text":
+                        add_step(sid, text=blk.get("text"))
                 continue
             if e.get("type") != "stream_event":
                 continue
@@ -533,6 +658,110 @@ def run_claude(sid, text):
         clear_status(sid)
 
 
+_SESS_ARG = re.compile(r"--(?:session-id|resume)\s+([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")
+_orphans = {}   # sid -> pid of a turn a PREVIOUS server started, still running (see below)
+
+
+def _etime_secs(t):
+    """ps etime "[[dd-]hh:]mm:ss" -> seconds."""
+    days, _, rest = t.strip().rpartition("-")
+    parts = [int(x) for x in rest.split(":")]
+    while len(parts) < 3:
+        parts.insert(0, 0)
+    h, m, sec = parts
+    return (int(days) if days else 0) * 86400 + h * 3600 + m * 60 + sec
+
+
+def find_running_turns(ps_text, owned_ids):
+    """From `ps -Ao pid=,etime=,command=` output: {sid: (pid, secs)} for every `claude -p`
+    turn of one of OUR chats. Pure, so it's testable."""
+    out = {}
+    for line in ps_text.splitlines():
+        bits = line.split(None, 2)
+        if len(bits) < 3 or not bits[0].isdigit():
+            continue
+        pid, et, cmd = bits
+        argv0 = cmd.split(None, 1)[0]
+        if os.path.basename(argv0) != "claude" or " -p " not in cmd:
+            continue
+        m = _SESS_ARG.findall(cmd)
+        sid = next((x for x in reversed(m) if x in owned_ids), None)
+        if sid:
+            try:
+                out[sid] = (int(pid), _etime_secs(et))
+            except ValueError:
+                pass
+    return out
+
+
+def adopt_running_turns(ps=None):
+    """A restart of this server (restart.sh, a code change) does NOT kill a running turn —
+    claude runs in its own session (start_new_session) — but the live "עובד…" line lived
+    only in the old server's memory, so the chat looked finished with no answer (6.12.2026).
+    On start: find those turns, show them as working again, hold the chat's send lock so a
+    new message queues behind them as usual, and clear the line when the process ends."""
+    if ps is None:                       # (tests hand in their own ps text)
+        try:
+            ps = subprocess.run(["ps", "-Ao", "pid=,etime=,command="],
+                                capture_output=True, text=True, timeout=4).stdout
+        except Exception:
+            return
+    with _owned_lock:
+        owned = set(read_owned())
+    for sid, (pid, secs) in find_running_turns(ps, owned).items():
+        threading.Thread(target=_watch_orphan, args=(sid, pid, secs), daemon=True).start()
+
+
+def _watch_orphan(sid, pid, secs):
+    with _lock_for(sid):
+        _orphans[sid] = pid
+        started = time.time() - secs
+        with _owned_lock:
+            model = (read_owned().get(sid) or {}).get("model") or DEFAULT_MODEL
+        set_status(sid, state="working", started=started, detail=None, tokens=0, target="",
+                   model=model, steps=[])
+        path = next(iter(glob.glob(os.path.join(PROJECTS, "*", sid + ".jsonl"))), None)
+        pos, tokens, seen = 0, 0, set()
+        try:
+            while True:
+                if path:   # what it did so far, then whatever it adds, from the transcript
+                    try:
+                        with open(path, "rb") as fh:
+                            fh.seek(pos)
+                            chunk = fh.read()
+                        cut = chunk.rfind(b"\n") + 1          # whole lines only
+                        if cut:
+                            pos += cut
+                            steps, tk = steps_from_transcript(
+                                chunk[:cut].decode("utf-8", "replace").splitlines(), started, seen)
+                            tokens += tk
+                            with _status_lock:
+                                st = _status.get(sid)
+                                if st is not None:
+                                    st.setdefault("steps", []).extend(steps)
+                                    del st["steps"][:-MAX_STEPS]
+                                    st["tokens"] = tokens
+                                    last = next((x for x in reversed(st["steps"]) if x.get("tool")), None)
+                                    if last:
+                                        st["state"], st["detail"], st["target"] = "tool", last["tool"], last["target"]
+                    except OSError:
+                        pass
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    break
+                except PermissionError:
+                    pass
+                time.sleep(2)
+        finally:
+            _orphans.pop(sid, None)
+            clear_status(sid)
+            try:
+                extract.main()   # show the answer at once
+            except Exception:
+                pass
+
+
 def handle_send(sid, text):
     with _lock_for(sid):   # one run per session at a time
         run_claude(sid, text)
@@ -556,10 +785,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         pass
 
     def _cors(self):
-        # Allow cross-origin calls from other local apps (e.g. SubsTranslator on :80).
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        # No cross-origin access any more (was "*"; see ALLOWED_ORIGINS). Kept as a no-op
+        # so the call sites stay put.
+        pass
+
+    def _refuse(self):
+        body = b'{"error": "forbidden"}'
+        self.send_response(403)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def _json(self, code, obj):
         body = json.dumps(obj).encode()
@@ -571,14 +807,24 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_OPTIONS(self):
-        # CORS preflight (browsers send this before a JSON POST cross-origin).
-        self.send_response(204)
-        self._cors()
-        self.send_header("Content-Length", "0")
-        self.end_headers()
+        # A CORS preflight only comes from another origin, and none is allowed.
+        return self._refuse()
 
     def do_GET(self):
+        if not request_allowed("GET", self.headers.get("Host"), None, None):
+            return self._refuse()
         p = self.path.split("?")[0]
+        if p in ("/", "/index.html"):
+            # the page gets the key baked in; it adds it to every POST it makes
+            with open(os.path.join(BASE, "index.html"), encoding="utf-8") as fh:
+                html = fh.read().replace("__CHAT_KEY__", KEY or "")
+            data = html.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return self.wfile.write(data)
         if p == "/dirs":
             return self._json(200, {"dirs": list_dirs()})
         if p == "/status":
@@ -607,6 +853,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         return super().do_GET()
 
     def do_POST(self):
+        if not request_allowed("POST", self.headers.get("Host"), self.headers.get("Origin"),
+                               self.headers.get("X-Chat-Key")):
+            return self._refuse()
         n = int(self.headers.get("Content-Length", 0) or 0)
         try:
             body = json.loads(self.rfile.read(n) or b"{}")
@@ -763,6 +1012,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if proc and proc.poll() is None:
                 proc.terminate()              # SIGTERM (graceful); run loop will clean up
                 return self._json(200, {"status": "stopping"})
+            opid = _orphans.get(sid)          # a turn a previous server started
+            if opid:
+                try:
+                    os.kill(opid, signal.SIGTERM)
+                    return self._json(200, {"status": "stopping"})
+                except OSError:
+                    pass
             return self._json(200, {"status": "not-running"})
 
         if self.path == "/send":
@@ -850,7 +1106,10 @@ def sweep_uploads():
 def main():
     sweep_uploads()
     threading.Thread(target=extract_loop, daemon=True).start()
+    adopt_running_turns()
     threading.Thread(target=usage_loop, daemon=True).start()
+    global KEY
+    KEY = load_key()
     print(f"RTL chat (V2) serving on http://127.0.0.1:{PORT}", flush=True)
     Server(("127.0.0.1", PORT), Handler).serve_forever()
 
